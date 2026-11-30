@@ -7,23 +7,56 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type rpcClient struct {
-	url  string
-	http *http.Client
+	url     string
+	chainID string
+	http    *http.Client
 }
 
-func newRPCClient(url string) *rpcClient {
-	url = strings.TrimSpace(url)
-	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-		url = "http://" + url
+// normalizeRPC validates an RPC endpoint and returns one spelling shared by
+// the HTTP query client and the gnokey signing adapter. A scheme-less value
+// defaults to http, matching the local gnodev examples. Scheme, host, port,
+// and path prefix are preserved.
+func normalizeRPC(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", fmt.Errorf("RPC endpoint is empty")
 	}
-	url = strings.TrimSuffix(url, "/")
-	return &rpcClient{url: url, http: &http.Client{Timeout: 30 * time.Second}}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid RPC endpoint %q: %w", raw, err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", fmt.Errorf("RPC endpoint %q must use http or https", raw)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("RPC endpoint %q has no host", raw)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("RPC endpoint %q must not contain credentials", raw)
+	}
+	if u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("RPC endpoint %q must not contain a query or fragment", raw)
+	}
+	u.Path = strings.TrimSuffix(u.Path, "/")
+	return u.String(), nil
+}
+
+func newRPCClient(raw, chainID string) (*rpcClient, error) {
+	endpoint, err := normalizeRPC(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &rpcClient{url: endpoint, chainID: chainID, http: &http.Client{Timeout: 30 * time.Second}}, nil
 }
 
 type rpcRequest struct {
@@ -85,21 +118,41 @@ func (c *rpcClient) call(method string, params any, result any) error {
 }
 
 type statusResult struct {
+	NodeInfo struct {
+		Network string `json:"network"`
+	} `json:"node_info"`
 	SyncInfo struct {
 		LatestBlockHeight string `json:"latest_block_height"`
 	} `json:"sync_info"`
 }
 
-func (c *rpcClient) latestHeight() (int64, error) {
+// status returns the node's chain ID and latest committed height after binding
+// both to the configured expectations.
+func (c *rpcClient) status() (int64, string, error) {
 	var res statusResult
 	if err := c.call("status", map[string]any{}, &res); err != nil {
-		return 0, err
+		return 0, "", err
+	}
+	chainID := strings.TrimSpace(res.NodeInfo.Network)
+	if chainID == "" {
+		return 0, "", fmt.Errorf("status did not report a chain ID")
+	}
+	if c.chainID != "" && chainID != c.chainID {
+		return 0, "", fmt.Errorf("RPC chain ID %q does not match configured chain ID %q", chainID, c.chainID)
 	}
 	h, err := strconv.ParseInt(res.SyncInfo.LatestBlockHeight, 10, 64)
 	if err != nil {
-		return 0, fmt.Errorf("latest height %q: %w", res.SyncInfo.LatestBlockHeight, err)
+		return 0, "", fmt.Errorf("latest height %q: %w", res.SyncInfo.LatestBlockHeight, err)
 	}
-	return h, nil
+	if h <= 0 {
+		return 0, "", fmt.Errorf("latest height %d is not a positive committed height", h)
+	}
+	return h, chainID, nil
+}
+
+func (c *rpcClient) latestHeight() (int64, error) {
+	h, _, err := c.status()
+	return h, err
 }
 
 type abciQueryError struct {
@@ -117,7 +170,7 @@ type abciQueryResult struct {
 		Code         uint32            `json:"code"`
 		Log          string            `json:"log"`
 		Value        string            `json:"value"`
-		Height       string            `json:"height"`
+		Height       json.RawMessage   `json:"height"`
 		ResponseBase *abciResponseBase `json:"ResponseBase"`
 	} `json:"response"`
 }
@@ -143,7 +196,33 @@ func parseQevalValue(raw string) string {
 	return s
 }
 
+func parseResponseHeight(raw json.RawMessage) (int64, bool, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0, false, nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return 0, false, nil
+		}
+		h, err := strconv.ParseInt(text, 10, 64)
+		if err != nil {
+			return 0, false, fmt.Errorf("height %q is not an integer", text)
+		}
+		return h, true, nil
+	}
+	var number int64
+	if err := json.Unmarshal(raw, &number); err != nil {
+		return 0, false, fmt.Errorf("height %s is not an integer", raw)
+	}
+	return number, true, nil
+}
+
 func (c *rpcClient) queryEval(height int64, expr string) (string, error) {
+	if height <= 0 {
+		return "", fmt.Errorf("qeval requires a positive committed height, got %d", height)
+	}
 	params := map[string]any{
 		"path":   "vm/qeval",
 		"data":   base64.StdEncoding.EncodeToString([]byte(expr)),
@@ -153,6 +232,11 @@ func (c *rpcClient) queryEval(height int64, expr string) (string, error) {
 	var res abciQueryResult
 	if err := c.call("abci_query", params, &res); err != nil {
 		return "", err
+	}
+	if responseHeight, present, err := parseResponseHeight(res.Response.Height); err != nil {
+		return "", fmt.Errorf("qeval response: %w", err)
+	} else if present && responseHeight != 0 && responseHeight != height {
+		return "", fmt.Errorf("qeval returned height %d, requested %d", responseHeight, height)
 	}
 	code := res.Response.Code
 	log := res.Response.Log
@@ -192,6 +276,10 @@ func fetchExchangeAt(c *rpcClient, realm, host, slug string, height int64) (head
 	if err != nil {
 		return headerRecord{}, nil, fmt.Errorf("header: %w", err)
 	}
+	if header.Host != host || header.Slug != slug {
+		return headerRecord{}, nil, fmt.Errorf("header identity %s/%s does not match requested %s/%s",
+			header.Host, header.Slug, host, slug)
+	}
 	rows := make([]seatRecord, 0, header.SeatCount)
 	for id := 1; id <= header.SeatCount; id++ {
 		rowText, err := c.queryEval(height, seatRowExpr(realm, host, slug, id))
@@ -217,4 +305,23 @@ func fetchExchange(c *rpcClient, realm, host, slug string) (headerRecord, []seat
 	}
 	header, rows, err := fetchExchangeAt(c, realm, host, slug, height)
 	return header, rows, height, err
+}
+
+type txQueryResult struct {
+	Height   int64 `json:"height"`
+	TxResult struct {
+		Code uint32 `json:"code"`
+		Log  string `json:"log"`
+	} `json:"tx_result"`
+}
+
+// queryTx looks up a broadcast transaction by the base64 hash printed by
+// gnokey. An error means the node did not return a result; it does not by
+// itself prove the transaction was rejected.
+func (c *rpcClient) queryTx(hash string) (int64, uint32, string, error) {
+	var res txQueryResult
+	if err := c.call("tx", map[string]any{"hash": hash}, &res); err != nil {
+		return 0, 0, "", err
+	}
+	return res.Height, res.TxResult.Code, res.TxResult.Log, nil
 }

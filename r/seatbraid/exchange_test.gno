@@ -15,6 +15,8 @@ const (
 	cyAddr   = address("g1dmt3sa5ucvecxuhf3j6ne5r0e3z4x7h6c03xc0")
 	danAddr  = address("g1akeqsvhucjt8gf5yupyzjxsjd29wv8fayng37c")
 
+	zeroAddr = "g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqluuxe"
+
 	roster4 = "g1sp8v98h2gadm5jggtzz9w5ksexqn68ympsd68h,Printmaking\n" +
 		"g1juz2yxmdsa6audkp6ep9vfv80c8p5u76e03vvh,Ceramics\n" +
 		"g1dmt3sa5ucvecxuhf3j6ne5r0e3z4x7h6c03xc0,Bookbinding\n" +
@@ -154,6 +156,81 @@ func TestCreateValidation(cur realm, t *testing.T) {
 	}
 	if exchanges.Size() != 0 {
 		t.Fatalf("state changed after validation failures: size %d", exchanges.Size())
+	}
+}
+
+func TestCreateRejectsNonCanonicalHolders(cur realm, t *testing.T) {
+	resetState()
+	testing.SetHeight(100)
+	cases := []createCase{
+		{"encoded zero", "case-zero", "Print Fair", 130,
+			zeroAddr + ",Printmaking\n" + boAddr.String() + ",Ceramics", "zero address"},
+		{"uppercase", "case-upper", "Print Fair", 130,
+			strings.ToUpper(adaAddr.String()) + ",Printmaking\n" + boAddr.String() + ",Ceramics", "canonical lowercase"},
+		{"mixed case", "case-mixed", "Print Fair", 130,
+			"G1" + adaAddr.String()[2:] + ",Printmaking\n" + boAddr.String() + ",Ceramics", "canonical lowercase"},
+		{"uppercase duplicate spelling", "case-dup-spelling", "Print Fair", 130,
+			adaAddr.String() + ",Printmaking\n" + strings.ToUpper(adaAddr.String()) + ",Ceramics", "canonical lowercase"},
+		{"bad checksum", "case-checksum", "Print Fair", 130,
+			"g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq96332f,Printmaking\n" + boAddr.String() + ",Ceramics", "valid bech32"},
+	}
+	for _, tc := range cases {
+		panicked := false
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if !panicContains(r, tc.want) {
+						panic(r)
+					}
+					panicked = true
+				}
+			}()
+			create(hostAddr, tc.slug, tc.title, tc.close, tc.roster)
+		}()
+		if !panicked {
+			t.Fatalf("%s did not panic", tc.name)
+		}
+	}
+	if exchanges.Size() != 0 {
+		t.Fatalf("invalid holders changed state: size %d", exchanges.Size())
+	}
+}
+
+func TestRankFromEveryAcceptedHolder(cur realm, t *testing.T) {
+	resetState()
+	testing.SetHeight(100)
+	create(hostAddr, "print-fair", "Print Fair", 130, roster4)
+	holders := []address{adaAddr, boAddr, cyAddr, danAddr}
+	for i, holder := range holders {
+		choice := ufmt.Sprintf("%d", (i+1)%4+1)
+		rank(holder, hostAddr, "print-fair", 0, choice)
+		row := SeatRow(hostAddr, "print-fair", uint8(i+1))
+		if !strings.Contains(row, "|"+choice+"|1|0|0") {
+			t.Fatalf("seat %d row after rank = %q", i+1, row)
+		}
+	}
+}
+
+func TestQueriesRejectMalformedSlugBeforeLookup(cur realm, t *testing.T) {
+	resetState()
+	testing.SetHeight(100)
+	create(hostAddr, "print-fair", "Print Fair", 130, roster4)
+	for _, slug := range []string{"", "Bad", "-bad", "bad-", strings.Repeat("a", 33)} {
+		panicked := false
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if !panicContains(r, "slug") {
+						panic(r)
+					}
+					panicked = true
+				}
+			}()
+			Header(hostAddr, slug)
+		}()
+		if !panicked {
+			t.Fatalf("Header accepted malformed slug %q", slug)
+		}
 	}
 }
 
@@ -514,6 +591,9 @@ func TestRenderRoutesAndPagination(cur realm, t *testing.T) {
 	}
 	if !strings.Contains(Render(longPath), "longer than 192") {
 		t.Fatal("long path not rejected")
+	}
+	if !strings.Contains(Render(":"+longPath[1:]), "longer than 192") {
+		t.Fatal("raw long path with colon not rejected")
 	}
 }
 

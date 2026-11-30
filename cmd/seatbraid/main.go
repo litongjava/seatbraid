@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,6 +12,11 @@ import (
 )
 
 const defaultRealm = "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1"
+
+const (
+	maxRosterBytes     = 1024
+	maxRosterFileBytes = maxRosterBytes + 2 // allow one trailing CRLF
+)
 
 type config struct {
 	RPC           string
@@ -127,7 +133,10 @@ func confirm(prompt string, yes bool) bool {
 		return true
 	}
 	fmt.Fprintf(os.Stderr, "%s [y/N] ", prompt)
-	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil {
+		return false
+	}
 	line = strings.ToLower(strings.TrimSpace(line))
 	return line == "y" || line == "yes"
 }
@@ -216,15 +225,23 @@ type rosterSeat struct {
 }
 
 func readRoster(path string) (string, []rosterSeat, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return "", nil, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxRosterFileBytes+1))
+	if err != nil {
+		return "", nil, err
+	}
+	if len(data) > maxRosterFileBytes {
+		return "", nil, fmt.Errorf("roster is longer than 1024 bytes")
 	}
 	text := strings.TrimRight(string(data), "\r\n")
 	if text == "" {
 		return "", nil, fmt.Errorf("roster is empty")
 	}
-	if len(text) > 1024 {
+	if len(text) > maxRosterBytes {
 		return "", nil, fmt.Errorf("roster is longer than 1024 bytes")
 	}
 	if strings.Contains(text, "\r") {
@@ -245,10 +262,13 @@ func readRoster(path string) (string, []rosterSeat, error) {
 			return "", nil, fmt.Errorf("roster line %d must be exactly address,label", i+1)
 		}
 		parts := strings.SplitN(line, ",", 2)
-		holder := strings.TrimSpace(parts[0])
+		holder := parts[0]
 		label := parts[1]
-		if !isBech32Address(holder) {
-			return "", nil, fmt.Errorf("roster line %d has an invalid g1 address", i+1)
+		if holder != strings.TrimSpace(holder) {
+			return "", nil, fmt.Errorf("roster line %d has whitespace around the holder address", i+1)
+		}
+		if !isUsableAddress(holder) {
+			return "", nil, fmt.Errorf("roster line %d has an invalid canonical g1 address", i+1)
 		}
 		if !validText(label, 32) {
 			return "", nil, fmt.Errorf("roster line %d has an invalid label", i+1)

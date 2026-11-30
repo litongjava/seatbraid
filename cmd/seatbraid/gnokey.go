@@ -4,35 +4,34 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
 	"strings"
 )
 
-func remoteAddr(rpc string) string {
-	raw := strings.TrimSpace(rpc)
-	if !strings.Contains(raw, "://") {
-		raw = "http://" + raw
+func gnokeyArgs(cfg config, extraArgs ...string) ([]string, error) {
+	remote, err := normalizeRPC(cfg.RPC)
+	if err != nil {
+		return nil, err
 	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return strings.TrimPrefix(strings.TrimPrefix(rpc, "http://"), "https://")
-	}
-	return u.Host
-}
-
-func runGnokey(cfg config, extraArgs ...string) (string, error) {
 	args := make([]string, 0, len(extraArgs)+8)
 	if cfg.Home != "" {
 		args = append(args, "-home", cfg.Home)
 	}
-	args = append(args, "-remote", remoteAddr(cfg.RPC))
+	args = append(args, "-remote", remote)
 	if cfg.PasswordStdin {
 		args = append(args, "-insecure-password-stdin")
 	}
 	args = append(args, extraArgs...)
+	return args, nil
+}
+
+func runGnokey(cfg config, extraArgs ...string) (string, error) {
+	args, err := gnokeyArgs(cfg, extraArgs...)
+	if err != nil {
+		return "", err
+	}
 
 	cmd := exec.Command(cfg.Gnokey, args...)
 	cmd.Stdin = os.Stdin

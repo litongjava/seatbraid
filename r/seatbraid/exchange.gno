@@ -39,6 +39,9 @@ const (
 
 	PageSize = 10
 
+	// zeroAddress is the canonical bech32 encoding of 20 zero bytes.
+	zeroAddress = "g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqluuxe"
+
 	maxUint32 = uint32(4294967295)
 )
 
@@ -79,6 +82,30 @@ var exchanges = avl.NewTree()
 
 func exchangeKey(host address, slug string) string {
 	return host.String() + "/" + slug
+}
+
+// canonicalAddress requires the exact lowercase bech32 spelling of a valid,
+// nonzero 20-byte address. The VM decoder accepts all-uppercase input, so a
+// stored spelling could otherwise differ from the account's canonical
+// rendering and defeat duplicate detection.
+func canonicalAddress(a address, field string) address {
+	text := a.String()
+	if len(text) != 40 {
+		panic(field + " must be a 40-byte bech32 g1 address")
+	}
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c >= 'A' && c <= 'Z' {
+			panic(field + " must use canonical lowercase bech32")
+		}
+	}
+	if !a.IsValid() {
+		panic(field + " is not a valid bech32 address")
+	}
+	if text == zeroAddress {
+		panic(field + " must not be the zero address")
+	}
+	return a
 }
 
 // assertActor checks the caller shape and coin envelope after the public
@@ -183,13 +210,7 @@ func parseRoster(host address, slug, title string, closeHeight int64, roster str
 		parts := strings.Split(line, ",")
 		addrText := parts[0]
 		label := parts[1]
-		if len(addrText) != 40 {
-			panic("holder address must be a 40-byte bech32 g1 address")
-		}
-		holder := address(addrText)
-		if !holder.IsValid() {
-			panic("holder address is not a valid bech32 address")
-		}
+		holder := canonicalAddress(address(addrText), "holder address")
 		validateLabel(label)
 		for j := 0; j < i; j++ {
 			if ex.Seats[j].Holder == holder {
@@ -205,8 +226,8 @@ func parseRoster(host address, slug, title string, closeHeight int64, roster str
 	return ex
 }
 
-func mustExchange(host address, slug string) exchange {
-	value := exchanges.Get(exchangeKey(host, slug))
+func mustExchangeKey(key string) exchange {
+	value := exchanges.Get(key)
 	if value == nil {
 		panic("exchange not found")
 	}
@@ -222,9 +243,7 @@ func Create(cur realm, slug, title string, closeHeight int64, roster string) {
 }
 
 func create(host address, slug, title string, closeHeight int64, roster string) {
-	if !host.IsValid() {
-		panic("Create: host address is invalid")
-	}
+	host = canonicalAddress(host, "Create: host address")
 	validateSlug(slug)
 	validateTitle(title)
 	now := runtime.ChainHeight()
@@ -307,8 +326,9 @@ func Rank(cur realm, host address, slug string, expectedRevision uint32, choices
 }
 
 func rank(actor address, host address, slug string, expectedRevision uint32, choices string) {
+	validateSlug(slug)
 	key := exchangeKey(host, slug)
-	ex := mustExchange(host, slug)
+	ex := mustExchangeKey(key)
 	if ex.Settled {
 		panic("Rank: exchange already settled")
 	}
@@ -357,8 +377,9 @@ func Settle(cur realm, host address, slug string) {
 }
 
 func settle(host address, slug string) {
+	validateSlug(slug)
 	key := exchangeKey(host, slug)
-	ex := mustExchange(host, slug)
+	ex := mustExchangeKey(key)
 	if ex.Settled {
 		return
 	}
@@ -446,7 +467,8 @@ func formatChoices(s seat) string {
 // contains no mutable reference. Fields are pipe-delimited; titles, slugs, and
 // labels are validated to exclude the delimiter.
 func Header(host address, slug string) string {
-	ex := mustExchange(host, slug)
+	validateSlug(slug)
+	ex := mustExchangeKey(exchangeKey(host, slug))
 	return ufmt.Sprintf("%s|%s|%s|%s|%d|%d|%t|%d",
 		FormatVersion,
 		ex.Host.String(),
@@ -461,7 +483,8 @@ func Header(host address, slug string) string {
 
 // SeatRow returns one versioned, single-line seat record.
 func SeatRow(host address, slug string, id uint8) string {
-	ex := mustExchange(host, slug)
+	validateSlug(slug)
+	ex := mustExchangeKey(exchangeKey(host, slug))
 	if id < 1 || id > ex.SeatCount {
 		panic("SeatRow: seat ID out of range")
 	}

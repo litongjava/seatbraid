@@ -309,12 +309,13 @@ func parseHost(text string) (address, bool) {
 func Render(path string) string {
 	// gnoweb passes the URL argument without the ':' separator. Accept both
 	// "b/<host>/<slug>" and ":b/<host>/<slug>" so direct calls and tests can
-	// use the documented URL form.
-	if strings.HasPrefix(path, ":") {
-		path = path[1:]
-	}
+	// use the documented URL form. The bound applies to the raw route before
+	// the optional separator is removed.
 	if len(path) > 192 {
 		return renderHelp("Route is longer than 192 bytes.")
+	}
+	if strings.HasPrefix(path, ":") {
+		path = path[1:]
 	}
 	if path == "" {
 		return renderHome("")

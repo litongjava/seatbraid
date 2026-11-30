@@ -55,7 +55,7 @@ imports. It receives value copies and returns value receipts.
 
 | Function | Contract |
 |---|---|
-| `Create(cur, slug, title, closeHeight, roster)` | The caller becomes host. The roster is one `address,label` line per seat, 2–12 lines. The deadline must be 20–10,000 blocks ahead. |
+| `Create(cur, slug, title, closeHeight, roster)` | The caller becomes host. The roster is one `address,label` line per seat, 2–12 lines. Each address must be the canonical lowercase, nonzero bech32 spelling. The deadline must be 20–10,000 blocks ahead. |
 | `Rank(cur, host, slug, expectedRevision, choices)` | Only a seat holder may replace their own list before close. Choices are canonical comma-separated seat IDs. Empty input clears all choices. A stale revision is rejected. |
 | `Settle(cur, host, slug)` | At or after close, computes top trading cycles, validates the permutation and every move's consent, then commits the receipt atomically. A repeat call is a no-op. |
 | `Header(host, slug)` | Versioned single-line exchange record. |
@@ -81,6 +81,7 @@ ExchangeSettled(host, slug, moved, rounds)
 | Input | Bound |
 |---|---|
 | Seats | 2–12 |
+| Holder address | Canonical lowercase nonzero bech32 `g1` address |
 | Slug | 32 ASCII bytes, lowercase letters/digits/hyphen |
 | Title | 64 bytes, plain-text allowlist |
 | Seat label | 32 bytes, plain-text allowlist |
@@ -95,30 +96,35 @@ next page exists. No action scans all exchanges.
 ## Quick start (local)
 
 Prerequisites: `gno`, `gnodev`, and `gnokey` v1.8.0, plus a matching source
-checkout. The installed `gnodev` needs `GNOROOT` at runtime:
+checkout. The installed `gnodev` needs `GNOROOT` at runtime. Run every command
+below from the repository root; the CLI is built into `./bin/`.
 
 ```bash
 export GNOROOT=/home/dev/.gno/gno-src-v1.8.0
-```
-
-Build the CLI:
-
-```bash
-cd cmd/seatbraid
-go test ./...
-go build -o seatbraid .
-```
-
-Create ephemeral test keys outside the repository, then start a local node:
-
-```bash
 export E2E=/tmp/seatbraid-e2e
-mkdir -p "$E2E/gnokey"
+mkdir -p "$E2E/gnokey" ./bin
+```
+
+Build and test the CLI:
+
+```bash
+(cd cmd/seatbraid && go test ./... && go build -o ../../bin/seatbraid .)
+```
+
+Create ephemeral test keys outside the repository:
+
+```bash
 for key in host ada bo cy dan; do
   printf 'test-password\ntest-password\n' |
     gnokey add -home "$E2E/gnokey" -insecure-password-stdin -nobackup "$key"
 done
+```
 
+Start a local node in a second terminal (leave it running):
+
+```bash
+export GNOROOT=/home/dev/.gno/gno-src-v1.8.0
+export E2E=/tmp/seatbraid-e2e
 gnodev local \
   -root "$GNOROOT" -home "$E2E/gnokey" -deploy-key host \
   -add-account host=100000000000ugnot \
@@ -128,22 +134,38 @@ gnodev local \
   ./p/seatmatch ./r/seatbraid
 ```
 
-Write a roster from the generated addresses and open the exchange. The
-`print-fair` fixture uses four seats; replace the fixture addresses with the
-local key addresses.
+Back in the first terminal, read the generated addresses and write the roster:
 
 ```bash
-seatbraid open roster.csv --slug print-fair --title "Print Fair" \
-  --close-height <latest+35> --key host --home "$E2E/gnokey" \
-  --rpc http://127.0.0.1:26657 --chain-id dev --web http://127.0.0.1:8888
+addr() {
+  gnokey list -home "$E2E/gnokey" | awk -v key="$1" '
+    $0 ~ (" " key " ") && /addr:/ {
+      for (i = 1; i <= NF; i++) if ($i == "addr:") { print $(i + 1); exit }
+    }'
+}
+HOST=$(addr host); ADA=$(addr ada); BO=$(addr bo); CY=$(addr cy); DAN=$(addr dan)
+cat > "$E2E/roster.csv" <<EOF
+$ADA,Printmaking
+$BO,Ceramics
+$CY,Bookbinding
+$DAN,Photography
+EOF
 
-seatbraid rank :b/<host>/print-fair --choices 2,3 --key ada ...
-seatbraid rank :b/<host>/print-fair --choices 3   --key bo  ...
-seatbraid rank :b/<host>/print-fair --choices 1   --key cy  ...
+RPC=http://127.0.0.1:26657
+WEB=http://127.0.0.1:8888
+LATEST=$(curl -fsS "$RPC/status" | sed -n 's/.*"latest_block_height":"\([0-9]*\)".*/\1/p')
+CLOSE=$((LATEST + 100))
+COMMON="--rpc $RPC --chain-id dev --web $WEB --home $E2E/gnokey"
 
-seatbraid settle :b/<host>/print-fair --key host ...
-seatbraid verify :b/<host>/print-fair
-seatbraid export :b/<host>/print-fair --out door-list.csv
+./bin/seatbraid open "$E2E/roster.csv" --slug print-fair --title "Print Fair" \
+  --close-height "$CLOSE" --key host $COMMON
+./bin/seatbraid rank ":b/$HOST/print-fair" --choices 2,3 --key ada $COMMON
+./bin/seatbraid rank ":b/$HOST/print-fair" --choices 3   --key bo  $COMMON
+./bin/seatbraid rank ":b/$HOST/print-fair" --choices 1   --key cy  $COMMON
+./bin/seatbraid settle ":b/$HOST/print-fair" --key host $COMMON
+./bin/seatbraid verify ":b/$HOST/print-fair" --rpc "$RPC" --chain-id dev
+./bin/seatbraid export ":b/$HOST/print-fair" --rpc "$RPC" --chain-id dev \
+  --out "$E2E/door-list.csv"
 ```
 
 `verify` and `export` need no signing key. The CLI uses `gnokey` for signing and
@@ -190,6 +212,17 @@ runs a separately written Go implementation of top trading cycles, and compares
 every final seat and round. It reports the first discrepancy and exits nonzero
 on mismatch.
 
+Replay is bound to the selected exchange: `/status` must report the configured
+chain ID and a positive committed height, every query uses that height, a full
+link's realm prefix must match the configured realm, and the returned header
+must name the requested host and slug.
+
+`verify` and `export` establish consistency with the selected RPC node's
+committed state. They do not cryptographically authenticate an untrusted RPC
+node; without light-client proofs, a node that fabricates a self-consistent
+history can still pass. Use a trusted RPC endpoint or add independent block
+proofs before relying on the result for a disputed settlement.
+
 The Go matcher and the Gno matcher are also compared exhaustively over all
 **65,536** four-seat profiles (every ordered subset of the other three seats for
 each of four people). Both compute the same polynomial digest:
@@ -209,17 +242,16 @@ Local `gnodev` (chain ID `dev`, 1-second empty blocks), 100,000,000 gas wanted:
 
 | Transaction | Gas used | Storage delta |
 |---|---:|---:|
-| `Create` 4 seats | 22,890,916 | 138,735 bytes |
-| `Rank` 4 seats, 2 choices | 47,736,001 | 200 bytes |
-| `Rank` 4 seats, 1 choice | 47,692,430 | 839 bytes |
-| `Create` 12 seats | 32,587,900 | 141,667 bytes |
-| `Rank` 12 seats, 11 choices | 48,803,074 | — |
-| `Rank` 12 seats, 1 choice | 48,097,557 | — |
-| `Settle` 4 seats | 48,156,611 | — |
-| `Settle` 12 seats, 12 rounds | 51,671,862 | — |
+| `Create` 4 seats | 24,165,763 | 138,738 bytes |
+| `Rank` 4 seats, 2 choices | 48,049,068 | 197 bytes |
+| `Rank` 4 seats, 1 choice | 48,005,497 | 836 bytes |
+| `Create` 12 seats | 36,833,955 | 139,470 bytes |
+| `Rank` 12 seats, 1 choice | 47,745,024 | — |
+| `Settle` 4 seats | 48,469,618 | — |
+| `Settle` 12 seats, 12 rounds | 51,320,428 | — |
 
 The 100,000,000 gas setting leaves about 1.9× headroom over the measured maximum
-of 51.7M. The CLI defaults to 100,000,000 gas.
+of 51.3M. The CLI defaults to 100,000,000 gas.
 
 `gno test -print-runtime-metrics` on the pure matcher (test harness included):
 
@@ -238,17 +270,17 @@ Realm metric tests (test harness included):
 
 | Test | Gas |
 |---|---:|
-| Maximum 12-seat roster creation | 39,295,228 |
-| Maximum 11-choice ranking | 41,609,860 |
-| Twelve-seat cycle settlement | 43,692,040 |
-| Twelve-round single-elimination settlement | 45,445,512 |
+| Maximum 12-seat roster creation | 42,424,395 |
+| Maximum 11-choice ranking | 44,800,264 |
+| Twelve-seat cycle settlement | 47,550,832 |
+| Twelve-round single-elimination settlement | 49,243,067 |
 
 Filetest goldens:
 
-- `z_print_fair_filetest.gno`: full open/rank/settle flow, Gas `24,686,872`,
+- `z_print_fair_filetest.gno`: full open/rank/settle flow, Gas `26,251,712`,
   storage `+139,957b`, and all five events.
 - `z_storage_filetest.gno`: two-seat `Create`, storage
-  `gno.land/r/g12t0.../seatbraid/v1: 138546`.
+  `gno.land/r/g12t0.../seatbraid/v1: 138549`.
 
 ## Security notes
 
@@ -265,23 +297,34 @@ Filetest goldens:
 
 ## Local end-to-end evidence
 
-Round 02 exercised the following against `gnodev local` with signed `gnokey`
+Round 04 re-ran the following against `gnodev local` with signed `gnokey`
 transactions:
 
 - `Create`, three `Rank` calls, and `Settle` for the four-seat fixture.
 - `verify` at one committed height: 4 seats, 1 round, 3 moved, 1 kept.
 - `export` produced the same four-row door list as the native receipt.
-- Native gnoweb directory, exchange, receipt, not-found, and malformed routes.
-- A 12-seat, 12-round fallback exchange settled and verified at 51,671,862 gas.
+- Native gnoweb rendered the settled receipt with its summary and door list.
+- A 12-seat, 12-round fallback exchange settled and verified at 51,320,428 gas.
+- A simulated `Rank` used 48,049,078 gas without broadcasting.
+- `verify` rejected a wrong chain ID and a foreign-realm full link.
+- `rank` aborted on interactive EOF with no signing attempt.
+- A rejected `export` left the existing door list byte-for-byte unchanged.
+
+Earlier rounds also exercised these guard cases:
+
 - A repeat `Settle` succeeded with no events; a `Settle` with `-send 1ugnot`
   was rejected; a `MsgRun` and a forwarded code-realm call were rejected.
 - A `Rank` with 1,000,000 gas failed out of gas and left revision 0 unchanged.
 
 ## Status
 
-Round 02 implements and locally verifies the workspace, pure matcher, realm,
-native views, CLI, independent verifier, metrics, and local `gnodev` end-to-end
-flow. Live Onyx deployment is the next round.
+Round 04 preserves the full HTTPS RPC endpoint in the signing adapter, requires
+canonical lowercase nonzero roster addresses, binds keyless replay to the
+requested realm, chain, height, and exchange, validates a complete snapshot
+before exporting, aborts interactive ranking on read errors, reconciles
+uncertain settlement broadcasts, and shows the public-data and transaction
+terms before signing. Local suites and the `gnodev` end-to-end flow pass; live
+Onyx deployment is the next round.
 
 ## License
 

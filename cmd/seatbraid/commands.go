@@ -5,11 +5,32 @@ import (
 	"encoding/csv"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 )
+
+var (
+	// callGnokey is a test seam for the signing adapter.
+	callGnokey = gnokeyCall
+	// settlePollAttempts and settlePollDelay bound the post-broadcast state
+	// reconciliation loop.
+	settlePollAttempts = 5
+	settlePollDelay    = 300 * time.Millisecond
+)
+
+func printSigningPreview(w io.Writer, cfg config, action string) {
+	fmt.Fprintf(w, "  Network:     %s (%s)\n", cfg.ChainID, cfg.RPC)
+	fmt.Fprintf(w, "  Transaction: %s, chain-id %s, gas-wanted %d, gas-fee %s, max-deposit %s\n",
+		action, cfg.ChainID, cfg.GasWanted, cfg.GasFee, cfg.MaxDeposit)
+}
+
+func printPublicDataNotice(w io.Writer) {
+	fmt.Fprintln(w, "  Public data: holder addresses, rankings, and every prior replaced or cleared ranking remain public on-chain.")
+}
 
 func cmdOpen(args []string) error {
 	fs := flag.NewFlagSet("open", flag.ContinueOnError)
@@ -47,7 +68,10 @@ func cmdOpen(args []string) error {
 		return fmt.Errorf("invalid title %q", *title)
 	}
 
-	client := newRPCClient(cfg.RPC)
+	client, err := newRPCClient(cfg.RPC, cfg.ChainID)
+	if err != nil {
+		return err
+	}
 	latest, err := client.latestHeight()
 	if err != nil {
 		return err
@@ -61,17 +85,16 @@ func cmdOpen(args []string) error {
 	}
 
 	fmt.Printf("Seatbraid open\n")
-	fmt.Printf("  Network:     %s (%s)\n", cfg.ChainID, cfg.RPC)
 	fmt.Printf("  Host:        %s\n", host)
 	fmt.Printf("  Exchange:    %s/%s\n", host, *slug)
 	fmt.Printf("  Title:       %s\n", *title)
 	fmt.Printf("  Close height: %d (latest %d, +%d)\n", *closeHeight, latest, window)
+	printSigningPreview(os.Stdout, cfg, "Create")
 	fmt.Printf("  Roster:\n")
 	for i, s := range seats {
 		fmt.Printf("    %d. %-16s %s\n", i+1, s.Label, s.Holder)
 	}
-	fmt.Printf("  Transaction: Create, gas-wanted %d, gas-fee %s\n", cfg.GasWanted, cfg.GasFee)
-	fmt.Printf("  Public data: holder addresses and ranking choices are public on-chain.\n")
+	printPublicDataNotice(os.Stdout)
 	if *dryRun {
 		fmt.Println("Dry run; nothing submitted.")
 		return nil
@@ -81,7 +104,7 @@ func cmdOpen(args []string) error {
 		return nil
 	}
 
-	out, err := gnokeyCall(cfg, "Create", []string{
+	out, err := callGnokey(cfg, "Create", []string{
 		*slug,
 		*title,
 		strconv.FormatInt(*closeHeight, 10),
@@ -108,7 +131,7 @@ func cmdRank(args []string) error {
 	if link == "" {
 		return fmt.Errorf("usage: seatbraid rank <exchange-link>")
 	}
-	host, slug, err := parseExchangeLink(link)
+	host, slug, err := parseExchangeLink(link, cfg.Realm)
 	if err != nil {
 		return err
 	}
@@ -116,7 +139,10 @@ func cmdRank(args []string) error {
 	if err != nil {
 		return err
 	}
-	client := newRPCClient(cfg.RPC)
+	client, err := newRPCClient(cfg.RPC, cfg.ChainID)
+	if err != nil {
+		return err
+	}
 	header, rows, height, err := fetchExchange(client, cfg.Realm, host, slug)
 	if err != nil {
 		return err
@@ -171,7 +197,10 @@ func cmdRank(args []string) error {
 			fmt.Printf("  %d. %s\n", r.ID, r.Label)
 		}
 		fmt.Fprint(os.Stderr, "Choices (comma-separated, blank clears): ")
-		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		line, readErr := bufio.NewReader(os.Stdin).ReadString('\n')
+		if readErr != nil {
+			return fmt.Errorf("read choices: %w (no transaction was submitted)", readErr)
+		}
 		ids, err := parseChoiceIDs(strings.TrimSpace(line), row.ID, header.SeatCount)
 		if err != nil {
 			return err
@@ -184,12 +213,14 @@ func cmdRank(args []string) error {
 	fmt.Printf("Revision: %d\n", revision)
 	fmt.Printf("Choices:  %s\n", displayChoices(rows, choices))
 	fmt.Println(choicePreview(rows, row, choices))
+	printSigningPreview(os.Stdout, cfg, "Rank")
+	printPublicDataNotice(os.Stdout)
 	if !confirm("Submit Rank?", cfg.Yes) {
 		fmt.Fprintln(os.Stderr, "aborted")
 		return nil
 	}
 
-	out, err := gnokeyCall(cfg, "Rank", []string{
+	out, err := callGnokey(cfg, "Rank", []string{
 		host,
 		slug,
 		strconv.FormatUint(uint64(revision), 10),
@@ -222,19 +253,21 @@ func cmdSettle(args []string) error {
 	if link == "" {
 		return fmt.Errorf("usage: seatbraid settle <exchange-link>")
 	}
-	host, slug, err := parseExchangeLink(link)
+	host, slug, err := parseExchangeLink(link, cfg.Realm)
 	if err != nil {
 		return err
 	}
-	client := newRPCClient(cfg.RPC)
+	client, err := newRPCClient(cfg.RPC, cfg.ChainID)
+	if err != nil {
+		return err
+	}
 	header, rows, height, err := fetchExchange(client, cfg.Realm, host, slug)
 	if err != nil {
 		return err
 	}
 	if header.Settled {
 		fmt.Printf("Exchange already settled.\n")
-		printSummary(header, rows)
-		fmt.Printf("Receipt: %s\n", webLink(cfg, host, slug)+"/receipt")
+		printSettlement(cfg, header, rows)
 		return nil
 	}
 	if height < header.CloseHeight {
@@ -242,37 +275,116 @@ func cmdSettle(args []string) error {
 			header.CloseHeight, header.CloseHeight-height)
 	}
 	fmt.Printf("Ready to settle %d seats; %d holders have ranked.\n", header.SeatCount, rankedCount(rows))
+	printSigningPreview(os.Stdout, cfg, "Settle")
 	if !confirm("Submit Settle?", cfg.Yes) {
 		fmt.Fprintln(os.Stderr, "aborted")
 		return nil
 	}
-	out, err := gnokeyCall(cfg, "Settle", []string{host, slug})
+	out, err := callGnokey(cfg, "Settle", []string{host, slug})
 	if err != nil {
-		if strings.Contains(err.Error(), "already settled") {
-			fmt.Println("Exchange was settled by another transaction.")
-			if h2, r2, _, ferr := fetchExchange(client, cfg.Realm, host, slug); ferr == nil {
-				printSummary(h2, r2)
-			}
-			fmt.Printf("Receipt: %s\n", webLink(cfg, host, slug)+"/receipt")
-			return nil
-		}
-		return err
+		return reconcileSettlement(cfg, client, host, slug, out, err)
 	}
 	printGnokeyResult(cfg, out, host, slug)
 	if cfg.SimulateOnly {
 		return nil
 	}
-	for attempt := 0; attempt < 5; attempt++ {
-		h2, r2, _, ferr := fetchExchange(client, cfg.Realm, host, slug)
-		if ferr == nil && h2.Settled {
-			printSummary(h2, r2)
+	return settleAfterBroadcast(cfg, client, host, slug, parseTxHash(out))
+}
+
+// waitForSettlement polls the committed exchange record without discarding
+// fetch errors. It returns the last valid settled record, or the last fetch
+// error when no record could be read.
+func waitForSettlement(client *rpcClient, realm, host, slug string) (headerRecord, []seatRecord, bool, error) {
+	var lastErr error
+	for attempt := 0; attempt < settlePollAttempts; attempt++ {
+		if attempt > 0 {
+			time.Sleep(settlePollDelay)
+		}
+		header, rows, _, err := fetchExchange(client, realm, host, slug)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		lastErr = nil
+		if header.Settled {
+			return header, rows, true, nil
+		}
+	}
+	return headerRecord{}, nil, false, lastErr
+}
+
+func printSettlement(cfg config, header headerRecord, rows []seatRecord) {
+	printSummary(header, rows)
+	fmt.Printf("Receipt: %s\n", webLink(cfg, header.Host, header.Slug)+"/receipt")
+}
+
+// reconcileSettlement distinguishes a definite rejection from an unknown
+// delivery outcome. It never advises a second payment when the first
+// transaction settled.
+func reconcileSettlement(cfg config, client *rpcClient, host, slug, out string, broadcastErr error) error {
+	hash := parseTxHash(out)
+	txConfirmed := false
+	txHeight := int64(0)
+	if hash != "" {
+		if height, code, logText, txErr := client.queryTx(hash); txErr == nil {
+			if code != 0 {
+				return fmt.Errorf("settlement was rejected in block %d: code %d: %s",
+					height, code, strings.TrimSpace(logText))
+			}
+			txConfirmed = true
+			txHeight = height
+		}
+	}
+	fmt.Fprintf(os.Stderr, "Broadcast returned an error; checking the committed exchange record before advising anything.\n")
+	header, rows, settled, pollErr := waitForSettlement(client, cfg.Realm, host, slug)
+	if settled {
+		fmt.Println("Settlement confirmed despite the broadcast error.")
+		printSettlement(cfg, header, rows)
+		return nil
+	}
+	if txConfirmed {
+		fmt.Printf("Transaction %s confirmed in block %d, but the settled record is not visible at the latest queried height.\n", hash, txHeight)
+		fmt.Printf("Receipt: %s\n", webLink(cfg, host, slug)+"/receipt")
+		return nil
+	}
+	if pollErr != nil {
+		return fmt.Errorf("settlement outcome unknown: %v; state read also failed: %w; check %s before resubmitting",
+			broadcastErr, pollErr, webLink(cfg, host, slug)+"/receipt")
+	}
+	if hash != "" {
+		return fmt.Errorf("settlement outcome unknown: %v; transaction %s is not visible and the exchange is not settled; check %s before resubmitting",
+			broadcastErr, hash, webLink(cfg, host, slug)+"/receipt")
+	}
+	return fmt.Errorf("settlement outcome unknown: %v; no transaction hash was returned and the exchange is not settled; check %s before resubmitting",
+		broadcastErr, webLink(cfg, host, slug)+"/receipt")
+}
+
+// settleAfterBroadcast confirms a successful submission. If the settled
+// record is not yet visible, it queries an available transaction hash before
+// reporting an explicit unknown outcome.
+func settleAfterBroadcast(cfg config, client *rpcClient, host, slug, hash string) error {
+	header, rows, settled, pollErr := waitForSettlement(client, cfg.Realm, host, slug)
+	if settled {
+		printSettlement(cfg, header, rows)
+		return nil
+	}
+	if hash != "" {
+		if txHeight, code, logText, txErr := client.queryTx(hash); txErr == nil {
+			if code != 0 {
+				return fmt.Errorf("settlement was rejected in block %d: code %d: %s",
+					txHeight, code, strings.TrimSpace(logText))
+			}
+			fmt.Printf("Transaction %s confirmed in block %d, but the settled record is not visible at the latest queried height.\n", hash, txHeight)
 			fmt.Printf("Receipt: %s\n", webLink(cfg, host, slug)+"/receipt")
 			return nil
 		}
-		time.Sleep(300 * time.Millisecond)
 	}
-	fmt.Println("Transaction submitted; the record is not yet visible at the latest committed height.")
-	return nil
+	if pollErr != nil {
+		return fmt.Errorf("transaction submitted but the settled record could not be read: %w; check %s before resubmitting",
+			pollErr, webLink(cfg, host, slug)+"/receipt")
+	}
+	return fmt.Errorf("transaction submitted but the settled record is not visible at the latest committed height; check %s before resubmitting",
+		webLink(cfg, host, slug)+"/receipt")
 }
 
 func cmdVerify(args []string) error {
@@ -286,11 +398,14 @@ func cmdVerify(args []string) error {
 	if link == "" {
 		return fmt.Errorf("usage: seatbraid verify <exchange-link>")
 	}
-	host, slug, err := parseExchangeLink(link)
+	host, slug, err := parseExchangeLink(link, cfg.Realm)
 	if err != nil {
 		return err
 	}
-	client := newRPCClient(cfg.RPC)
+	client, err := newRPCClient(cfg.RPC, cfg.ChainID)
+	if err != nil {
+		return err
+	}
 	height, err := client.latestHeight()
 	if err != nil {
 		return err
@@ -311,6 +426,27 @@ func cmdVerify(args []string) error {
 }
 
 func verifyAllocation(header headerRecord, rows []seatRecord) (ttcResult, int, error) {
+	if header.Version != formatVersion {
+		return ttcResult{}, 0, fmt.Errorf("unsupported header version %q", header.Version)
+	}
+	if !isUsableAddress(header.Host) {
+		return ttcResult{}, 0, fmt.Errorf("header host %q is not a canonical nonzero address", header.Host)
+	}
+	if !validSlug(header.Slug) {
+		return ttcResult{}, 0, fmt.Errorf("header slug %q is invalid", header.Slug)
+	}
+	if !validText(header.Title, 64) {
+		return ttcResult{}, 0, fmt.Errorf("header title %q violates the text allowlist", header.Title)
+	}
+	if header.CloseHeight <= 0 {
+		return ttcResult{}, 0, fmt.Errorf("header close height %d is not positive", header.CloseHeight)
+	}
+	if header.SeatCount < 2 || header.SeatCount > maxSeats {
+		return ttcResult{}, 0, fmt.Errorf("header seat count %d out of range", header.SeatCount)
+	}
+	if header.RoundCount < 0 || header.RoundCount > maxRounds {
+		return ttcResult{}, 0, fmt.Errorf("header round count %d out of range", header.RoundCount)
+	}
 	if !header.Settled {
 		return ttcResult{}, 0, fmt.Errorf("exchange is not settled")
 	}
@@ -318,20 +454,45 @@ func verifyAllocation(header headerRecord, rows []seatRecord) (ttcResult, int, e
 		return ttcResult{}, 0, fmt.Errorf("header has %d seats but %d rows were returned", header.SeatCount, len(rows))
 	}
 	input := ttcInput{seatCount: header.SeatCount, choices: make([][]int, header.SeatCount)}
+	seenID := make(map[int]bool)
 	seenHolder := make(map[string]bool)
+	seenLabel := make(map[string]bool)
 	for _, row := range rows {
+		if row.Version != formatVersion {
+			return ttcResult{}, 0, fmt.Errorf("seat %d has unsupported version %q", row.ID, row.Version)
+		}
 		if row.ID < 1 || row.ID > header.SeatCount {
 			return ttcResult{}, 0, fmt.Errorf("seat row ID %d out of range", row.ID)
+		}
+		if seenID[row.ID] {
+			return ttcResult{}, 0, fmt.Errorf("seat row ID %d appears twice", row.ID)
+		}
+		seenID[row.ID] = true
+		if !isUsableAddress(row.Holder) {
+			return ttcResult{}, 0, fmt.Errorf("seat %d holder %q is not a canonical nonzero address", row.ID, row.Holder)
+		}
+		if !validText(row.Label, 32) {
+			return ttcResult{}, 0, fmt.Errorf("seat %d label %q violates the text allowlist", row.ID, row.Label)
 		}
 		if seenHolder[row.Holder] {
 			return ttcResult{}, 0, fmt.Errorf("duplicate holder %s", row.Holder)
 		}
 		seenHolder[row.Holder] = true
+		if seenLabel[row.Label] {
+			return ttcResult{}, 0, fmt.Errorf("duplicate seat label %s", row.Label)
+		}
+		seenLabel[row.Label] = true
+		if row.Round < 0 || row.Round > maxRounds {
+			return ttcResult{}, 0, fmt.Errorf("seat %d round %d out of range", row.ID, row.Round)
+		}
 		ids, err := parseChoiceIDs(row.Choices, row.ID, header.SeatCount)
 		if err != nil {
 			return ttcResult{}, 0, fmt.Errorf("seat %d choices: %w", row.ID, err)
 		}
 		input.choices[row.ID-1] = ids
+	}
+	if len(seenID) != header.SeatCount {
+		return ttcResult{}, 0, fmt.Errorf("seat rows do not cover every seat")
 	}
 
 	res, err := matchTTC(input)
@@ -387,42 +548,34 @@ func cmdExport(args []string) error {
 	if link == "" {
 		return fmt.Errorf("usage: seatbraid export <exchange-link>")
 	}
-	host, slug, err := parseExchangeLink(link)
+	host, slug, err := parseExchangeLink(link, cfg.Realm)
 	if err != nil {
 		return err
 	}
-	client := newRPCClient(cfg.RPC)
+	client, err := newRPCClient(cfg.RPC, cfg.ChainID)
+	if err != nil {
+		return err
+	}
 	header, rows, _, err := fetchExchange(client, cfg.Realm, host, slug)
 	if err != nil {
 		return err
 	}
-	if !header.Settled {
-		return fmt.Errorf("exchange is not settled")
+	return writeExportCSV(*outPath, header, rows)
+}
+
+func exportRecords(header headerRecord, rows []seatRecord) ([][]string, error) {
+	if _, _, err := verifyAllocation(header, rows); err != nil {
+		return nil, fmt.Errorf("snapshot rejected before export: %w", err)
 	}
-	var out *os.File
-	if *outPath == "" {
-		out = os.Stdout
-	} else {
-		out, err = os.Create(*outPath)
-		if err != nil {
-			return err
-		}
-		defer out.Close()
-	}
-	w := csv.NewWriter(out)
-	if err := w.Write([]string{"seat", "holder", "label", "assigned_seat", "assigned_label", "round", "moved"}); err != nil {
-		return err
-	}
+	records := make([][]string, 0, len(rows)+1)
+	records = append(records, []string{"seat", "holder", "label", "assigned_seat", "assigned_label", "round", "moved"})
 	for _, row := range rows {
-		assignedLabel := ""
-		if row.Assigned >= 1 && row.Assigned <= header.SeatCount {
-			assignedLabel = rows[row.Assigned-1].Label
-		}
+		assignedLabel := rows[row.Assigned-1].Label
 		moved := "false"
 		if row.Assigned != row.ID {
 			moved = "true"
 		}
-		if err := w.Write([]string{
+		records = append(records, []string{
 			strconv.Itoa(row.ID),
 			row.Holder,
 			row.Label,
@@ -430,17 +583,63 @@ func cmdExport(args []string) error {
 			assignedLabel,
 			strconv.Itoa(row.Round),
 			moved,
-		}); err != nil {
+		})
+	}
+	return records, nil
+}
+
+// writeExportCSV validates the complete snapshot before opening or truncating
+// any destination. A file destination is written through a temporary file in
+// the same directory and renamed only after a successful flush.
+func writeExportCSV(outPath string, header headerRecord, rows []seatRecord) error {
+	records, err := exportRecords(header, rows)
+	if err != nil {
+		return err
+	}
+	if outPath == "" {
+		w := csv.NewWriter(os.Stdout)
+		for _, record := range records {
+			if err := w.Write(record); err != nil {
+				return err
+			}
+		}
+		w.Flush()
+		return w.Error()
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(outPath), ".seatbraid-*.csv")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() {
+		tmp.Close()
+		os.Remove(tmpName)
+	}
+	w := csv.NewWriter(tmp)
+	for _, record := range records {
+		if err := w.Write(record); err != nil {
+			cleanup()
 			return err
 		}
 	}
 	w.Flush()
 	if err := w.Error(); err != nil {
+		cleanup()
 		return err
 	}
-	if *outPath != "" {
-		fmt.Fprintf(os.Stderr, "wrote %d rows to %s\n", len(rows), *outPath)
+	if err := tmp.Chmod(0o644); err != nil {
+		cleanup()
+		return err
 	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, outPath); err != nil {
+		os.Remove(tmpName)
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "wrote %d rows to %s\n", len(rows), outPath)
 	return nil
 }
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -30,17 +31,88 @@ type seatRecord struct {
 	Round    int
 }
 
-func isBech32Address(s string) bool {
-	if len(s) != 40 || !strings.HasPrefix(s, "g1") {
-		return false
+const bech32Charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
+
+func bech32Polymod(values []byte) uint32 {
+	generator := [5]uint32{0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3}
+	chk := uint32(1)
+	for _, v := range values {
+		top := chk >> 25
+		chk = (chk&0x1ffffff)<<5 ^ uint32(v)
+		for i := 0; i < 5; i++ {
+			if (top>>uint(i))&1 == 1 {
+				chk ^= generator[i]
+			}
+		}
 	}
-	const charset = "qpzry9x8gf2tvdw0s3jn54khce6mua7l"
-	for i := 2; i < len(s); i++ {
-		if !strings.ContainsRune(charset, rune(s[i])) {
+	return chk
+}
+
+// decodeBech32Address decodes the exact canonical lowercase bech32 spelling
+// of a 20-byte g1 address. It rejects uppercase and mixed-case variants even
+// though the VM decoder accepts all-uppercase input.
+func decodeBech32Address(s string) ([]byte, bool) {
+	if len(s) != 40 {
+		return nil, false
+	}
+	if s != strings.ToLower(s) {
+		return nil, false
+	}
+	sep := strings.LastIndexByte(s, '1')
+	if sep != 1 || sep+7 > len(s) || s[:sep] != "g" {
+		return nil, false
+	}
+	data := make([]byte, len(s)-sep-1)
+	for i := sep + 1; i < len(s); i++ {
+		v := strings.IndexByte(bech32Charset, s[i])
+		if v < 0 {
+			return nil, false
+		}
+		data[i-sep-1] = byte(v)
+	}
+	values := make([]byte, 0, 1+1+len(data))
+	values = append(values, 'g'>>5, 0, 'g'&31)
+	values = append(values, data...)
+	if bech32Polymod(values) != 1 {
+		return nil, false
+	}
+	payload := data[:len(data)-6]
+	out := make([]byte, 0, 20)
+	acc := uint32(0)
+	bits := 0
+	for _, v := range payload {
+		acc = (acc << 5) | uint32(v)
+		bits += 5
+		for bits >= 8 {
+			bits -= 8
+			out = append(out, byte(acc>>uint(bits)))
+		}
+		acc &= (1 << uint(bits)) - 1
+	}
+	if bits != 0 || len(out) != 20 {
+		return nil, false
+	}
+	return out, true
+}
+
+func isBech32Address(s string) bool {
+	_, ok := decodeBech32Address(s)
+	return ok
+}
+
+func isZeroAddress(buf []byte) bool {
+	for _, b := range buf {
+		if b != 0 {
 			return false
 		}
 	}
 	return true
+}
+
+// isUsableAddress requires a canonical lowercase, checksummed, nonzero address.
+func isUsableAddress(s string) bool {
+	buf, ok := decodeBech32Address(s)
+	return ok && !isZeroAddress(buf)
 }
 
 func validSlug(s string) bool {
@@ -70,7 +142,7 @@ func parseHeader(s string) (headerRecord, error) {
 		return h, fmt.Errorf("unsupported header version %q", h.Version)
 	}
 	h.Host = fields[1]
-	if !isBech32Address(h.Host) {
+	if !isUsableAddress(h.Host) {
 		return h, fmt.Errorf("invalid host address %q", h.Host)
 	}
 	h.Slug = fields[2]
@@ -78,12 +150,15 @@ func parseHeader(s string) (headerRecord, error) {
 		return h, fmt.Errorf("invalid slug %q", h.Slug)
 	}
 	h.Title = fields[3]
-	if h.Title == "" {
-		return h, fmt.Errorf("empty title")
+	if !validText(h.Title, 64) {
+		return h, fmt.Errorf("invalid title %q", h.Title)
 	}
 	closeHeight, err := strconv.ParseInt(fields[4], 10, 64)
 	if err != nil {
 		return h, fmt.Errorf("close height: %w", err)
+	}
+	if closeHeight <= 0 {
+		return h, fmt.Errorf("close height %d is not positive", closeHeight)
 	}
 	h.CloseHeight = closeHeight
 	seatCount, err := strconv.Atoi(fields[5])
@@ -132,12 +207,12 @@ func parseSeatRow(s string) (seatRecord, error) {
 	}
 	r.ID = id
 	r.Holder = fields[2]
-	if !isBech32Address(r.Holder) {
+	if !isUsableAddress(r.Holder) {
 		return r, fmt.Errorf("invalid holder address %q", r.Holder)
 	}
 	r.Label = fields[3]
-	if r.Label == "" {
-		return r, fmt.Errorf("empty seat label")
+	if !validText(r.Label, 32) {
+		return r, fmt.Errorf("invalid seat label %q", r.Label)
 	}
 	r.Choices = fields[4]
 	rev, err := strconv.ParseUint(fields[5], 10, 32)
@@ -181,6 +256,11 @@ func parseChoiceIDs(s string, own, seatCount int) ([]int, error) {
 		if len(part) > 1 && part[0] == '0' {
 			return nil, fmt.Errorf("choice %q has a leading zero", part)
 		}
+		for i := 0; i < len(part); i++ {
+			if part[i] < '0' || part[i] > '9' {
+				return nil, fmt.Errorf("choice %q must contain digits only", part)
+			}
+		}
 		v, err := strconv.Atoi(part)
 		if err != nil {
 			return nil, fmt.Errorf("choice %q: %w", part, err)
@@ -208,12 +288,50 @@ func formatChoiceIDs(ids []int) string {
 	return strings.Join(parts, ",")
 }
 
+// normalizeRealmPath reduces the known gnoweb and package-path spellings of a
+// realm path to one comparable form.
+func normalizeRealmPath(s string) string {
+	s = strings.TrimSpace(s)
+	s = strings.TrimPrefix(s, "/")
+	for {
+		switch {
+		case strings.HasPrefix(s, "gno.land/"):
+			s = strings.TrimPrefix(s, "gno.land/")
+		case strings.HasPrefix(s, "r/"):
+			s = strings.TrimPrefix(s, "r/")
+		default:
+			return s
+		}
+	}
+}
+
+func checkLinkRealm(prefix, realm string) error {
+	p := strings.TrimSpace(prefix)
+	if strings.Contains(p, "://") {
+		u, err := url.Parse(p)
+		if err != nil {
+			return fmt.Errorf("invalid exchange link realm %q: %w", prefix, err)
+		}
+		p = u.Path
+	}
+	if normalizeRealmPath(p) != normalizeRealmPath(realm) {
+		return fmt.Errorf("exchange link realm %q does not match configured realm %q", prefix, realm)
+	}
+	return nil
+}
+
 // parseExchangeLink accepts a gnoweb URL, a package path link, a bare
-// ":b/<host>/<slug>" route, or a bare "<host>/<slug>" pair. A trailing
-// "/receipt" is ignored.
-func parseExchangeLink(link string) (host, slug string, err error) {
+// ":b/<host>/<slug>" route, or a bare "<host>/<slug>" pair. A full link's
+// realm prefix must match the configured realm. A trailing "/receipt" is
+// ignored.
+func parseExchangeLink(link, realm string) (host, slug string, err error) {
 	s := strings.TrimSpace(link)
 	if i := strings.Index(s, ":b/"); i >= 0 {
+		if prefix := strings.TrimSpace(s[:i]); prefix != "" {
+			if err := checkLinkRealm(prefix, realm); err != nil {
+				return "", "", err
+			}
+		}
 		s = s[i+3:]
 	}
 	s = strings.TrimSuffix(s, "/")
@@ -225,7 +343,7 @@ func parseExchangeLink(link string) (host, slug string, err error) {
 		return "", "", fmt.Errorf("exchange link must contain :b/<host>/<slug>")
 	}
 	host, slug = parts[0], parts[1]
-	if !isBech32Address(host) {
+	if !isUsableAddress(host) {
 		return "", "", fmt.Errorf("invalid host address %q", host)
 	}
 	if !validSlug(slug) {

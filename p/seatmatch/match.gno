@@ -58,11 +58,16 @@ type Result struct {
 	Rounds     [MaxRounds]Round
 }
 
-// Match runs top trading cycles over a validated fixed-size input.
+// Match runs top trading cycles over a caller-validated fixed-size input.
 //
-// It panics on an invalid seat count, an invalid choice ID, or if a remaining
-// person points at a seat that is no longer available. The realm validates
-// ranking input before calling Match; tests call Match directly.
+// The caller must supply SeatCount in 1..MaxSeats, Counts[i] at most
+// MaxChoices, and listed choice IDs in 1..SeatCount with no self-choice and no
+// duplicate within one list. Entries at or beyond Counts[i] are ignored. Match
+// checks the seat count, each count, and each listed choice ID; it does not
+// re-check self-choices or duplicates, because the realm's parseChoices and the
+// CLI's parseChoiceIDs enforce them before either implementation runs. For
+// inputs outside the documented domain, results are not meaningful. It panics
+// if a remaining person points at a seat that is no longer available.
 func Match(in Input) Result {
 	var out Result
 	n := int(in.SeatCount)

@@ -13,7 +13,35 @@ const (
 	testBo   = "g1juz2yxmdsa6audkp6ep9vfv80c8p5u76e03vvh"
 	testCy   = "g1dmt3sa5ucvecxuhf3j6ne5r0e3z4x7h6c03xc0"
 	testDan  = "g1akeqsvhucjt8gf5yupyzjxsjd29wv8fayng37c"
+
+	testZeroAddress = "g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqluuxe"
 )
+
+func TestAddressCanonicality(t *testing.T) {
+	for _, addr := range []string{testHost, testAda, testBo, testCy, testDan} {
+		if !isBech32Address(addr) || !isUsableAddress(addr) {
+			t.Fatalf("valid address %q rejected", addr)
+		}
+	}
+	if !isBech32Address(testZeroAddress) {
+		t.Fatal("canonical zero address does not decode")
+	}
+	if isUsableAddress(testZeroAddress) {
+		t.Fatal("zero address accepted as usable")
+	}
+	bad := []string{
+		"",
+		strings.ToUpper(testAda),
+		"G1" + testAda[2:],
+		"g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq96332f",
+		testAda[:39] + "x",
+	}
+	for _, addr := range bad {
+		if isBech32Address(addr) {
+			t.Fatalf("non-canonical address %q accepted", addr)
+		}
+	}
+}
 
 func TestParseHeader(t *testing.T) {
 	h, err := parseHeader("seatbraid/v1|" + testHost + "|print-fair|Print Fair|130|4|true|1")
@@ -34,6 +62,10 @@ func TestParseHeader(t *testing.T) {
 		"seatbraid/v1|" + testHost + "|print-fair|Print Fair|130|13|true|1",
 		"seatbraid/v1|" + testHost + "|print-fair|Print Fair|130|4|yes|1",
 		"seatbraid/v1|" + testHost + "|print-fair|Print Fair|130|4|true|13",
+		"seatbraid/v1|" + testHost + "|print-fair|Print @ Fair|130|4|true|1",
+		"seatbraid/v1|" + testHost + "|print-fair|Print Fair|0|4|true|1",
+		"seatbraid/v1|" + strings.ToUpper(testHost) + "|print-fair|Print Fair|130|4|true|1",
+		"seatbraid/v1|" + testZeroAddress + "|print-fair|Print Fair|130|4|true|1",
 	}
 	for _, s := range bad {
 		if _, err := parseHeader(s); err == nil {
@@ -56,6 +88,9 @@ func TestParseSeatRow(t *testing.T) {
 		"seatbraid/v1|0|" + testAda + "|Printmaking|2,3|1|2|1",
 		"seatbraid/v1|1|x|Printmaking|2,3|1|2|1",
 		"seatbraid/v1|1|" + testAda + "||2,3|1|2|1",
+		"seatbraid/v1|1|" + testAda + "|Print@making|2,3|1|2|1",
+		"seatbraid/v1|1|" + strings.ToUpper(testAda) + "|Printmaking|2,3|1|2|1",
+		"seatbraid/v1|1|" + testZeroAddress + "|Printmaking|2,3|1|2|1",
 		"seatbraid/v1|1|" + testAda + "|Printmaking|2,3|-1|2|1",
 		"seatbraid/v1|1|" + testAda + "|Printmaking|2,3|1|13|1",
 		"seatbraid/v1|1|" + testAda + "|Printmaking|2,3|1|2|13",
@@ -76,7 +111,7 @@ func TestParseChoiceIDs(t *testing.T) {
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("empty ids = %v err = %v", ids, err)
 	}
-	bad := []string{"1", "0", "5", "2,2", "02", " 2", "2,", "2,3,4,5,6,7,8,9,10,11,12,2"}
+	bad := []string{"1", "0", "5", "2,2", "02", " 2", "2,", "2,3,4,5,6,7,8,9,10,11,12,2", "+1", "-1", "2,+3", "1.0"}
 	for _, s := range bad {
 		if _, err := parseChoiceIDs(s, 1, 4); err == nil {
 			t.Fatalf("parsed invalid choices %q", s)
@@ -85,15 +120,17 @@ func TestParseChoiceIDs(t *testing.T) {
 }
 
 func TestParseExchangeLink(t *testing.T) {
+	realm := defaultRealm
 	forms := []string{
 		":b/" + testHost + "/print-fair",
-		"gno.land/r/x/seatbraid/v1:b/" + testHost + "/print-fair",
-		"http://localhost:8888/r/gno.land/r/x/seatbraid/v1:b/" + testHost + "/print-fair",
-		"http://localhost:8888/r/gno.land/r/x/seatbraid/v1:b/" + testHost + "/print-fair/receipt",
+		realm + ":b/" + testHost + "/print-fair",
+		"http://localhost:8888/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair",
+		"http://localhost:8888/r/" + realm + ":b/" + testHost + "/print-fair",
+		"http://localhost:8888/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair/receipt",
 		testHost + "/print-fair",
 	}
 	for _, form := range forms {
-		host, slug, err := parseExchangeLink(form)
+		host, slug, err := parseExchangeLink(form, realm)
 		if err != nil {
 			t.Fatalf("%q: %v", form, err)
 		}
@@ -101,8 +138,18 @@ func TestParseExchangeLink(t *testing.T) {
 			t.Fatalf("%q -> %s %s", form, host, slug)
 		}
 	}
-	for _, form := range []string{"", "print-fair", ":b/bad/print-fair", ":b/" + testHost + "/BadSlug", ":b/" + testHost + "/print-fair/extra"} {
-		if _, _, err := parseExchangeLink(form); err == nil {
+	bad := []string{
+		"",
+		"print-fair",
+		":b/bad/print-fair",
+		":b/" + testHost + "/BadSlug",
+		":b/" + testHost + "/print-fair/extra",
+		"gno.land/r/other/seatbraid/v1:b/" + testHost + "/print-fair",
+		strings.ToUpper(realm) + ":b/" + testHost + "/print-fair",
+		":b/" + testZeroAddress + "/print-fair",
+	}
+	for _, form := range bad {
+		if _, _, err := parseExchangeLink(form, realm); err == nil {
 			t.Fatalf("parsed invalid link %q", form)
 		}
 	}
@@ -129,6 +176,9 @@ func TestReadRoster(t *testing.T) {
 		"bad,Printmaking\n" + testBo + ",Ceramics\n",
 		testAda + ",Print|making\n" + testBo + ",Ceramics\n",
 		testAda + ",Printmaking\n",
+		" " + testAda + ",Printmaking\n" + testBo + ",Ceramics\n",
+		strings.ToUpper(testAda) + ",Printmaking\n" + testBo + ",Ceramics\n",
+		testZeroAddress + ",Printmaking\n" + testBo + ",Ceramics\n",
 	}
 	for i, body := range bad {
 		p := filepath.Join(dir, "bad"+string(rune('0'+i))+".csv")
@@ -138,6 +188,13 @@ func TestReadRoster(t *testing.T) {
 		if _, _, err := readRoster(p); err == nil {
 			t.Fatalf("case %d parsed invalid roster", i)
 		}
+	}
+	huge := filepath.Join(dir, "huge.csv")
+	if err := os.WriteFile(huge, []byte(strings.Repeat("a", 200000)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := readRoster(huge); err == nil {
+		t.Fatal("oversized roster was accepted")
 	}
 }
 
@@ -188,5 +245,17 @@ func TestVerifyAllocation(t *testing.T) {
 	modified[2].Assigned = 4
 	if _, _, err := verifyAllocation(header, modified); err == nil {
 		t.Fatal("modified receipt passed verification")
+	}
+
+	differentLabels := append([]seatRecord(nil), rows...)
+	differentLabels[3].Label = "Printmaking"
+	if _, _, err := verifyAllocation(header, differentLabels); err == nil {
+		t.Fatal("duplicate label passed verification")
+	}
+
+	missingRow := append([]seatRecord(nil), rows[:3]...)
+	missingRow[2].ID = 4
+	if _, _, err := verifyAllocation(header, missingRow); err == nil {
+		t.Fatal("missing seat row passed verification")
 	}
 }
