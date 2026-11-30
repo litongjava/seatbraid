@@ -1,0 +1,4 @@
+bin/
+seatbraid
+*.db
+.DS_Store
