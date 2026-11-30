@@ -325,15 +325,22 @@ func reconcileSettlement(cfg config, client *rpcClient, host, slug, out string, 
 	hash := parseTxHash(out)
 	txConfirmed := false
 	txHeight := int64(0)
+	var txLookupErr error
 	if hash != "" {
-		if height, code, logText, txErr := client.queryTx(hash); txErr == nil {
-			if code != 0 {
-				return fmt.Errorf("settlement was rejected in block %d: code %d: %s",
-					height, code, strings.TrimSpace(logText))
-			}
+		height, code, logText, txErr := client.queryTx(hash)
+		if txErr != nil {
+			txLookupErr = txErr
+		} else if code != 0 {
+			return fmt.Errorf("settlement was rejected in block %d: code %d: %s",
+				height, code, strings.TrimSpace(logText))
+		} else {
 			txConfirmed = true
 			txHeight = height
 		}
+	}
+	lookupNote := ""
+	if txLookupErr != nil {
+		lookupNote = fmt.Sprintf("; transaction lookup failed: %v", txLookupErr)
 	}
 	fmt.Fprintf(os.Stderr, "Broadcast returned an error; checking the committed exchange record before advising anything.\n")
 	header, rows, settled, pollErr := waitForSettlement(client, cfg.Realm, host, slug)
@@ -348,12 +355,12 @@ func reconcileSettlement(cfg config, client *rpcClient, host, slug, out string, 
 		return nil
 	}
 	if pollErr != nil {
-		return fmt.Errorf("settlement outcome unknown: %v; state read also failed: %w; check %s before resubmitting",
-			broadcastErr, pollErr, webLink(cfg, host, slug)+"/receipt")
+		return fmt.Errorf("settlement outcome unknown: %v; state read also failed: %w%s; check %s before resubmitting",
+			broadcastErr, pollErr, lookupNote, webLink(cfg, host, slug)+"/receipt")
 	}
 	if hash != "" {
-		return fmt.Errorf("settlement outcome unknown: %v; transaction %s is not visible and the exchange is not settled; check %s before resubmitting",
-			broadcastErr, hash, webLink(cfg, host, slug)+"/receipt")
+		return fmt.Errorf("settlement outcome unknown: %v; transaction %s was not confirmed and the exchange is not settled%s; check %s before resubmitting",
+			broadcastErr, hash, lookupNote, webLink(cfg, host, slug)+"/receipt")
 	}
 	return fmt.Errorf("settlement outcome unknown: %v; no transaction hash was returned and the exchange is not settled; check %s before resubmitting",
 		broadcastErr, webLink(cfg, host, slug)+"/receipt")
@@ -368,23 +375,30 @@ func settleAfterBroadcast(cfg config, client *rpcClient, host, slug, hash string
 		printSettlement(cfg, header, rows)
 		return nil
 	}
+	var txLookupErr error
 	if hash != "" {
-		if txHeight, code, logText, txErr := client.queryTx(hash); txErr == nil {
-			if code != 0 {
-				return fmt.Errorf("settlement was rejected in block %d: code %d: %s",
-					txHeight, code, strings.TrimSpace(logText))
-			}
+		txHeight, code, logText, txErr := client.queryTx(hash)
+		if txErr != nil {
+			txLookupErr = txErr
+		} else if code != 0 {
+			return fmt.Errorf("settlement was rejected in block %d: code %d: %s",
+				txHeight, code, strings.TrimSpace(logText))
+		} else {
 			fmt.Printf("Transaction %s confirmed in block %d, but the settled record is not visible at the latest queried height.\n", hash, txHeight)
 			fmt.Printf("Receipt: %s\n", webLink(cfg, host, slug)+"/receipt")
 			return nil
 		}
 	}
-	if pollErr != nil {
-		return fmt.Errorf("transaction submitted but the settled record could not be read: %w; check %s before resubmitting",
-			pollErr, webLink(cfg, host, slug)+"/receipt")
+	lookupNote := ""
+	if txLookupErr != nil {
+		lookupNote = fmt.Sprintf("; transaction lookup failed: %v", txLookupErr)
 	}
-	return fmt.Errorf("transaction submitted but the settled record is not visible at the latest committed height; check %s before resubmitting",
-		webLink(cfg, host, slug)+"/receipt")
+	if pollErr != nil {
+		return fmt.Errorf("transaction submitted but the settled record could not be read: %w%s; check %s before resubmitting",
+			pollErr, lookupNote, webLink(cfg, host, slug)+"/receipt")
+	}
+	return fmt.Errorf("transaction submitted but the settled record is not visible at the latest committed height%s; check %s before resubmitting",
+		lookupNote, webLink(cfg, host, slug)+"/receipt")
 }
 
 func cmdVerify(args []string) error {
@@ -414,7 +428,7 @@ func cmdVerify(args []string) error {
 	if err != nil {
 		return err
 	}
-	res, moved, err := verifyAllocation(header, rows)
+	res, moved, err := verifyAllocation(header, rows, height)
 	if err != nil {
 		return err
 	}
@@ -425,7 +439,7 @@ func cmdVerify(args []string) error {
 	return nil
 }
 
-func verifyAllocation(header headerRecord, rows []seatRecord) (ttcResult, int, error) {
+func verifyAllocation(header headerRecord, rows []seatRecord, snapshotHeight int64) (ttcResult, int, error) {
 	if header.Version != formatVersion {
 		return ttcResult{}, 0, fmt.Errorf("unsupported header version %q", header.Version)
 	}
@@ -449,6 +463,12 @@ func verifyAllocation(header headerRecord, rows []seatRecord) (ttcResult, int, e
 	}
 	if !header.Settled {
 		return ttcResult{}, 0, fmt.Errorf("exchange is not settled")
+	}
+	if snapshotHeight <= 0 {
+		return ttcResult{}, 0, fmt.Errorf("snapshot height %d is not positive", snapshotHeight)
+	}
+	if snapshotHeight < header.CloseHeight {
+		return ttcResult{}, 0, fmt.Errorf("settled exchange snapshot height %d is before close height %d", snapshotHeight, header.CloseHeight)
 	}
 	if len(rows) != header.SeatCount {
 		return ttcResult{}, 0, fmt.Errorf("header has %d seats but %d rows were returned", header.SeatCount, len(rows))
@@ -488,6 +508,9 @@ func verifyAllocation(header headerRecord, rows []seatRecord) (ttcResult, int, e
 		ids, err := parseChoiceIDs(row.Choices, row.ID, header.SeatCount)
 		if err != nil {
 			return ttcResult{}, 0, fmt.Errorf("seat %d choices: %w", row.ID, err)
+		}
+		if len(ids) > 0 && row.Revision == 0 {
+			return ttcResult{}, 0, fmt.Errorf("seat %d has a nonempty ranking at revision 0", row.ID)
 		}
 		input.choices[row.ID-1] = ids
 	}
@@ -556,15 +579,15 @@ func cmdExport(args []string) error {
 	if err != nil {
 		return err
 	}
-	header, rows, _, err := fetchExchange(client, cfg.Realm, host, slug)
+	header, rows, height, err := fetchExchange(client, cfg.Realm, host, slug)
 	if err != nil {
 		return err
 	}
-	return writeExportCSV(*outPath, header, rows)
+	return writeExportCSV(*outPath, header, rows, height)
 }
 
-func exportRecords(header headerRecord, rows []seatRecord) ([][]string, error) {
-	if _, _, err := verifyAllocation(header, rows); err != nil {
+func exportRecords(header headerRecord, rows []seatRecord, snapshotHeight int64) ([][]string, error) {
+	if _, _, err := verifyAllocation(header, rows, snapshotHeight); err != nil {
 		return nil, fmt.Errorf("snapshot rejected before export: %w", err)
 	}
 	records := make([][]string, 0, len(rows)+1)
@@ -590,9 +613,10 @@ func exportRecords(header headerRecord, rows []seatRecord) ([][]string, error) {
 
 // writeExportCSV validates the complete snapshot before opening or truncating
 // any destination. A file destination is written through a temporary file in
-// the same directory and renamed only after a successful flush.
-func writeExportCSV(outPath string, header headerRecord, rows []seatRecord) error {
-	records, err := exportRecords(header, rows)
+// the same directory and renamed only after a successful flush. Replacing an
+// existing file preserves its permission bits; a fresh door list is private.
+func writeExportCSV(outPath string, header headerRecord, rows []seatRecord, snapshotHeight int64) error {
+	records, err := exportRecords(header, rows, snapshotHeight)
 	if err != nil {
 		return err
 	}
@@ -605,6 +629,12 @@ func writeExportCSV(outPath string, header headerRecord, rows []seatRecord) erro
 		}
 		w.Flush()
 		return w.Error()
+	}
+	mode := os.FileMode(0o600)
+	if info, statErr := os.Stat(outPath); statErr == nil {
+		mode = info.Mode().Perm()
+	} else if !os.IsNotExist(statErr) {
+		return statErr
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(outPath), ".seatbraid-*.csv")
 	if err != nil {
@@ -627,7 +657,7 @@ func writeExportCSV(outPath string, header headerRecord, rows []seatRecord) erro
 		cleanup()
 		return err
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		cleanup()
 		return err
 	}

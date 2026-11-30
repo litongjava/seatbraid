@@ -127,7 +127,7 @@ func TestCreateValidation(cur realm, t *testing.T) {
 		{"short address", "case-short-addr", "Print Fair", 130,
 			"g1bad,Printmaking\n" + boAddr.String() + ",Ceramics", "40-byte"},
 		{"bad bech32", "case-bad-bech", "Print Fair", 130,
-			badBech + ",Printmaking\n" + boAddr.String() + ",Ceramics", "valid bech32"},
+			badBech + ",Printmaking\n" + boAddr.String() + ",Ceramics", "original-bech32"},
 		{"trailing field", "case-trailing", "Print Fair", 130,
 			adaAddr.String() + ",Printmaking,extra\n" + boAddr.String() + ",Ceramics", "exactly address,label"},
 		{"crlf", "case-crlf", "Print Fair", 130,
@@ -172,7 +172,7 @@ func TestCreateRejectsNonCanonicalHolders(cur realm, t *testing.T) {
 		{"uppercase duplicate spelling", "case-dup-spelling", "Print Fair", 130,
 			adaAddr.String() + ",Printmaking\n" + strings.ToUpper(adaAddr.String()) + ",Ceramics", "canonical lowercase"},
 		{"bad checksum", "case-checksum", "Print Fair", 130,
-			"g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq96332f,Printmaking\n" + boAddr.String() + ",Ceramics", "valid bech32"},
+			"g1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq96332f,Printmaking\n" + boAddr.String() + ",Ceramics", "original-bech32"},
 	}
 	for _, tc := range cases {
 		panicked := false
@@ -193,6 +193,115 @@ func TestCreateRejectsNonCanonicalHolders(cur realm, t *testing.T) {
 	}
 	if exchanges.Size() != 0 {
 		t.Fatalf("invalid holders changed state: size %d", exchanges.Size())
+	}
+}
+
+// bech32mVariant re-encodes the payload of a canonical 40-byte g1 address
+// with the Bech32m checksum constant. The pinned VM decoder accepts the
+// result, so the realm must reject it explicitly.
+func bech32mVariant(t *testing.T, canonical string) string {
+	t.Helper()
+	if len(canonical) != 40 || canonical[0] != 'g' || canonical[1] != '1' {
+		t.Fatalf("not a canonical g1 address: %q", canonical)
+	}
+	var payload [32]byte
+	for i := 0; i < 32; i++ {
+		value := strings.IndexByte(bech32Charset, canonical[i+2])
+		if value < 0 {
+			t.Fatalf("non-charset payload byte in %q", canonical)
+		}
+		payload[i] = byte(value)
+	}
+	values := make([]byte, 0, 41)
+	values = append(values, byte(3), byte(0), byte(7))
+	for i := 0; i < len(payload); i++ {
+		values = append(values, payload[i])
+	}
+	values = append(values, 0, 0, 0, 0, 0, 0)
+	checksum := bech32Polymod(values) ^ uint32(0x2bc830a3)
+	var out string
+	out = "g1"
+	for i := 0; i < len(payload); i++ {
+		out += string(bech32Charset[payload[i]])
+	}
+	for i := 0; i < 6; i++ {
+		out += string(bech32Charset[(checksum>>uint(5*(5-i)))&31])
+	}
+	return out
+}
+
+func TestCanonicalAddressRequiresOriginalBech32(cur realm, t *testing.T) {
+	resetState()
+	testing.SetHeight(100)
+
+	payload, ok := decodeCanonicalAddress(adaAddr.String())
+	if !ok || len(payload) != 20 {
+		t.Fatalf("canonical address did not decode: ok=%t len=%d", ok, len(payload))
+	}
+	adaM := bech32mVariant(t, adaAddr.String())
+	zeroM := bech32mVariant(t, zeroAddr)
+	if adaM == adaAddr.String() || zeroM == zeroAddr {
+		t.Fatal("Bech32m fixture did not change the spelling")
+	}
+	if !address(adaM).IsValid() {
+		t.Fatal("pinned VM decoder no longer accepts a Bech32m address")
+	}
+	if !address(zeroM).IsValid() {
+		t.Fatal("pinned VM decoder no longer accepts a Bech32m zero address")
+	}
+	if _, ok := decodeCanonicalAddress(adaM); ok {
+		t.Fatal("Bech32m address passed the original-Bech32 decoder")
+	}
+	if _, ok := decodeCanonicalAddress(zeroM); ok {
+		t.Fatal("Bech32m zero address passed the original-Bech32 decoder")
+	}
+	if _, ok := decodeCanonicalAddress(strings.ToUpper(adaAddr.String())); ok {
+		t.Fatal("uppercase address passed the lowercase decoder")
+	}
+
+	cases := []createCase{
+		{"bech32m holder", "case-bech32m-holder", "Print Fair", 130,
+			adaM + ",Printmaking\n" + boAddr.String() + ",Ceramics", "original-bech32"},
+		{"bech32m duplicate spelling", "case-bech32m-dup", "Print Fair", 130,
+			adaAddr.String() + ",Printmaking\n" + adaM + ",Ceramics", "original-bech32"},
+		{"bech32m zero", "case-bech32m-zero", "Print Fair", 130,
+			zeroM + ",Printmaking\n" + boAddr.String() + ",Ceramics", "original-bech32"},
+	}
+	for _, tc := range cases {
+		panicked := false
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if !panicContains(r, tc.want) {
+						panic(r)
+					}
+					panicked = true
+				}
+			}()
+			create(hostAddr, tc.slug, tc.title, tc.close, tc.roster)
+		}()
+		if !panicked {
+			t.Fatalf("Create accepted %s", tc.name)
+		}
+
+		panicked = false
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					if !panicContains(r, tc.want) {
+						panic(r)
+					}
+					panicked = true
+				}
+			}()
+			parseRoster(hostAddr, tc.slug, tc.title, tc.close, tc.roster)
+		}()
+		if !panicked {
+			t.Fatalf("parseRoster accepted %s", tc.name)
+		}
+	}
+	if exchanges.Size() != 0 {
+		t.Fatalf("Bech32m holders changed state: size %d", exchanges.Size())
 	}
 }
 

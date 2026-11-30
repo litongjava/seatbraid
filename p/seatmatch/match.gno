@@ -63,16 +63,29 @@ type Result struct {
 // The caller must supply SeatCount in 1..MaxSeats, Counts[i] at most
 // MaxChoices, and listed choice IDs in 1..SeatCount with no self-choice and no
 // duplicate within one list. Entries at or beyond Counts[i] are ignored. Match
-// checks the seat count, each count, and each listed choice ID; it does not
-// re-check self-choices or duplicates, because the realm's parseChoices and the
-// CLI's parseChoiceIDs enforce them before either implementation runs. For
-// inputs outside the documented domain, results are not meaningful. It panics
-// if a remaining person points at a seat that is no longer available.
+// checks the seat count, every count, and every listed choice ID up front; it
+// does not re-check self-choices or duplicates, because the realm's
+// parseChoices and the CLI's parseChoiceIDs enforce them before either
+// implementation runs. For inputs outside the documented domain, results are
+// not meaningful. It panics if a remaining person points at a seat that is no
+// longer available.
 func Match(in Input) Result {
 	var out Result
 	n := int(in.SeatCount)
 	if n < 1 || n > MaxSeats {
 		panic("seatmatch: seat count out of range")
+	}
+	for i := 0; i < n; i++ {
+		count := int(in.Counts[i])
+		if count > MaxChoices {
+			panic("seatmatch: choice count out of range")
+		}
+		for c := 0; c < count; c++ {
+			cand := in.Choices[i][c]
+			if cand < 1 || cand > uint8(n) {
+				panic("seatmatch: choice ID out of range")
+			}
+		}
 	}
 
 	var remaining [MaxSeats]bool
@@ -87,15 +100,9 @@ func Match(in Input) Result {
 			if !remaining[i] {
 				continue
 			}
-			if int(in.Counts[i]) > MaxChoices {
-				panic("seatmatch: choice count out of range")
-			}
 			picked := uint8(0)
 			for c := 0; c < int(in.Counts[i]); c++ {
 				cand := in.Choices[i][c]
-				if cand < 1 || cand > uint8(n) {
-					panic("seatmatch: choice ID out of range")
-				}
 				if remaining[int(cand)-1] {
 					picked = cand
 					break

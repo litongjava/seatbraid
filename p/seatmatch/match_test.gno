@@ -163,6 +163,26 @@ func TestFallbackChainNeedsFourRounds(t *testing.T) {
 	}
 }
 
+// A listed choice after the first remaining candidate is still part of the
+// documented input domain and must be checked up front.
+func TestMatchRejectsEveryListedChoiceID(t *testing.T) {
+	var in Input
+	in.SeatCount = 4
+	setChoices(&in, 0, 2, 9)
+	panicked := false
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicked = true
+			}
+		}()
+		Match(in)
+	}()
+	if !panicked {
+		t.Fatal("Match accepted a later out-of-range choice ID")
+	}
+}
+
 func TestTwelveSeatCycle(t *testing.T) {
 	var in Input
 	in.SeatCount = 12

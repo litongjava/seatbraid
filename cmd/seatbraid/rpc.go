@@ -56,6 +56,10 @@ func newRPCClient(raw, chainID string) (*rpcClient, error) {
 	if err != nil {
 		return nil, err
 	}
+	chainID = strings.TrimSpace(chainID)
+	if chainID == "" {
+		return nil, fmt.Errorf("chain ID is required")
+	}
 	return &rpcClient{url: endpoint, chainID: chainID, http: &http.Client{Timeout: 30 * time.Second}}, nil
 }
 
@@ -137,7 +141,10 @@ func (c *rpcClient) status() (int64, string, error) {
 	if chainID == "" {
 		return 0, "", fmt.Errorf("status did not report a chain ID")
 	}
-	if c.chainID != "" && chainID != c.chainID {
+	if c.chainID == "" {
+		return 0, "", fmt.Errorf("configured chain ID is empty")
+	}
+	if chainID != c.chainID {
 		return 0, "", fmt.Errorf("RPC chain ID %q does not match configured chain ID %q", chainID, c.chainID)
 	}
 	h, err := strconv.ParseInt(res.SyncInfo.LatestBlockHeight, 10, 64)
@@ -308,20 +315,156 @@ func fetchExchange(c *rpcClient, realm, host, slug string) (headerRecord, []seat
 }
 
 type txQueryResult struct {
-	Height   int64 `json:"height"`
-	TxResult struct {
-		Code uint32 `json:"code"`
-		Log  string `json:"log"`
-	} `json:"tx_result"`
+	Height    json.RawMessage `json:"height"`
+	TxResult  json.RawMessage `json:"tx_result"`
+	DeliverTx json.RawMessage `json:"deliver_tx"`
+}
+
+type txResponseBase struct {
+	Error json.RawMessage `json:"Error"`
+	Log   string          `json:"Log"`
+	Code  json.RawMessage `json:"Code"`
+}
+
+type txDelivery struct {
+	Code         json.RawMessage `json:"code"`
+	Log          string          `json:"log"`
+	Error        json.RawMessage `json:"Error"`
+	ResponseBase *txResponseBase `json:"ResponseBase"`
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s == "" || s == "null"
+}
+
+func parseJSONUint32(raw json.RawMessage) (uint32, error) {
+	var number uint32
+	if err := json.Unmarshal(raw, &number); err == nil {
+		return number, nil
+	}
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		text = strings.TrimSpace(text)
+		value, err := strconv.ParseUint(text, 10, 32)
+		if err != nil {
+			return 0, fmt.Errorf("%q is not an unsigned 32-bit integer", text)
+		}
+		return uint32(value), nil
+	}
+	return 0, fmt.Errorf("%s is not an unsigned 32-bit integer", raw)
+}
+
+// decodeTxError extracts human-readable text from an Amino ABCI error value.
+// Gno v1.8.0 wraps a StringError as {"@type":...,"value":"..."}; other
+// encoders may use a plain string, msg, or a nested value.
+func decodeTxError(raw json.RawMessage) (string, error) {
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		text = strings.TrimSpace(text)
+		if text == "" {
+			return "", fmt.Errorf("empty delivery error")
+		}
+		return text, nil
+	}
+	var number json.Number
+	if err := json.Unmarshal(raw, &number); err == nil {
+		return number.String(), nil
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return "", fmt.Errorf("unrecognized delivery error %s", raw)
+	}
+	for _, key := range []string{"msg", "message", "value", "log", "reason"} {
+		if nested, ok := fields[key]; ok {
+			if text, err := decodeTxError(nested); err == nil && text != "" {
+				return text, nil
+			}
+		}
+	}
+	return strings.TrimSpace(string(raw)), nil
+}
+
+// parseTxDelivery decodes one response_deliver_tx value. Amino JSON flattens
+// ResponseBase, so a rejection is normally tx_result.Error; nested
+// ResponseBase and a numeric code are also accepted. A non-nil Error maps to
+// code 1 when the server supplies no numeric code.
+func parseTxDelivery(raw json.RawMessage) (uint32, string, error) {
+	var delivery txDelivery
+	if err := json.Unmarshal(raw, &delivery); err != nil {
+		return 0, "", fmt.Errorf("decode: %w", err)
+	}
+	code := uint32(0)
+	codeRaw := delivery.Code
+	if isJSONNull(codeRaw) && delivery.ResponseBase != nil {
+		codeRaw = delivery.ResponseBase.Code
+	}
+	if !isJSONNull(codeRaw) {
+		value, err := parseJSONUint32(codeRaw)
+		if err != nil {
+			return 0, "", fmt.Errorf("code: %w", err)
+		}
+		code = value
+	}
+	logText := delivery.Log
+	if logText == "" && delivery.ResponseBase != nil {
+		logText = delivery.ResponseBase.Log
+	}
+	errorRaw := delivery.Error
+	if isJSONNull(errorRaw) && delivery.ResponseBase != nil {
+		errorRaw = delivery.ResponseBase.Error
+	}
+	if !isJSONNull(errorRaw) {
+		text, err := decodeTxError(errorRaw)
+		if err != nil {
+			return 0, "", fmt.Errorf("error field: %w", err)
+		}
+		if code == 0 {
+			code = 1
+		}
+		if logText == "" {
+			logText = text
+		} else if !strings.Contains(logText, text) {
+			logText = strings.TrimSpace(logText) + ": " + text
+		}
+	}
+	if code != 0 && logText == "" {
+		logText = fmt.Sprintf("code %d", code)
+	}
+	return code, logText, nil
 }
 
 // queryTx looks up a broadcast transaction by the base64 hash printed by
-// gnokey. An error means the node did not return a result; it does not by
-// itself prove the transaction was rejected.
+// gnokey. It accepts the pinned Gno v1.8.0 Amino encoding, where the int64
+// height is a quoted string and delivery failure is a ResponseBase.Error.
+// It never treats an unreadable response as a successful delivery. An error
+// still means the node did not return a usable result; it does not by itself
+// prove the transaction was rejected.
 func (c *rpcClient) queryTx(hash string) (int64, uint32, string, error) {
 	var res txQueryResult
 	if err := c.call("tx", map[string]any{"hash": hash}, &res); err != nil {
 		return 0, 0, "", err
 	}
-	return res.Height, res.TxResult.Code, res.TxResult.Log, nil
+	height, present, err := parseResponseHeight(res.Height)
+	if err != nil {
+		return 0, 0, "", fmt.Errorf("tx height: %w", err)
+	}
+	if !present {
+		return 0, 0, "", fmt.Errorf("tx result did not report a committed height")
+	}
+	if height <= 0 {
+		return 0, 0, "", fmt.Errorf("tx height %d is not a positive committed height", height)
+	}
+	delivery := res.TxResult
+	if isJSONNull(delivery) {
+		delivery = res.DeliverTx
+	}
+	if isJSONNull(delivery) {
+		return 0, 0, "", fmt.Errorf("tx result did not include a delivery outcome")
+	}
+	code, logText, err := parseTxDelivery(delivery)
+	if err != nil {
+		return 0, 0, "", fmt.Errorf("tx delivery: %w", err)
+	}
+	return height, code, logText, nil
 }

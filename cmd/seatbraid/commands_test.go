@@ -405,6 +405,28 @@ func TestSettleReportsUnknownOutcomeWhenNotLanded(t *testing.T) {
 	}
 }
 
+func TestSettleSurfacesTransactionLookupFailure(t *testing.T) {
+	f := newFakeExchange(openFakeRows(), 100, false)
+	srv := f.server(t)
+	defer srv.Close()
+	oldAttempts, oldDelay := settlePollAttempts, settlePollDelay
+	settlePollAttempts, settlePollDelay = 2, 0
+	defer func() { settlePollAttempts, settlePollDelay = oldAttempts, oldDelay }()
+	oldCall := callGnokey
+	callGnokey = func(cfg config, fn string, args []string) (string, error) {
+		return "TX HASH: aGFzaA==\n", errors.New("broadcast tx: timeout")
+	}
+	defer func() { callGnokey = oldCall }()
+
+	err := cmdSettle(settleArgs(srv.URL))
+	if err == nil {
+		t.Fatal("unknown outcome returned success")
+	}
+	if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "transaction lookup failed") {
+		t.Fatalf("lookup failure was not surfaced: %v", err)
+	}
+}
+
 func TestSettleReportsDefiniteRejection(t *testing.T) {
 	f := newFakeExchange(openFakeRows(), 100, false)
 	f.setTx(true, 7, "out of gas")
@@ -422,5 +444,68 @@ func TestSettleReportsDefiniteRejection(t *testing.T) {
 	err := cmdSettle(settleArgs(srv.URL))
 	if err == nil || !strings.Contains(err.Error(), "rejected in block") || !strings.Contains(err.Error(), "out of gas") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestExportRejectsSettledSnapshotBeforeClose(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 200, true)
+	srv := f.server(t)
+	defer srv.Close()
+	dir := t.TempDir()
+	outPath := filepath.Join(dir, "door-list.csv")
+	const sentinel = "existing door list\n"
+	if err := os.WriteFile(outPath, []byte(sentinel), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := cmdExport([]string{":b/" + testHost + "/print-fair", "--rpc", srv.URL, "--chain-id", "dev", "--out", outPath})
+	if err == nil || !strings.Contains(err.Error(), "before close height") {
+		t.Fatalf("error = %v", err)
+	}
+	data, readErr := os.ReadFile(outPath)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if string(data) != sentinel {
+		t.Fatalf("existing file changed to %q", data)
+	}
+	leftovers, globErr := filepath.Glob(filepath.Join(dir, ".seatbraid-*.csv"))
+	if globErr != nil {
+		t.Fatal(globErr)
+	}
+	if len(leftovers) != 0 {
+		t.Fatalf("temporary files left behind: %v", leftovers)
+	}
+}
+
+func TestExportPreservesDestinationPermissions(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 100, true)
+	srv := f.server(t)
+	defer srv.Close()
+	dir := t.TempDir()
+	existing := filepath.Join(dir, "existing.csv")
+	if err := os.WriteFile(existing, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmdExport([]string{":b/" + testHost + "/print-fair", "--rpc", srv.URL, "--chain-id", "dev", "--out", existing}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("replaced file mode = %o, want 600", info.Mode().Perm())
+	}
+
+	fresh := filepath.Join(dir, "fresh.csv")
+	if err := cmdExport([]string{":b/" + testHost + "/print-fair", "--rpc", srv.URL, "--chain-id", "dev", "--out", fresh}); err != nil {
+		t.Fatal(err)
+	}
+	info, err = os.Stat(fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("fresh file mode = %o, want 600", info.Mode().Perm())
 	}
 }

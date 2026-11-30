@@ -55,7 +55,7 @@ imports. It receives value copies and returns value receipts.
 
 | Function | Contract |
 |---|---|
-| `Create(cur, slug, title, closeHeight, roster)` | The caller becomes host. The roster is one `address,label` line per seat, 2–12 lines. Each address must be the canonical lowercase, nonzero bech32 spelling. The deadline must be 20–10,000 blocks ahead. |
+| `Create(cur, slug, title, closeHeight, roster)` | The caller becomes host. The roster is one `address,label` line per seat, 2–12 lines. Each address must be the canonical lowercase, original-Bech32 (not Bech32m), nonzero spelling. The deadline must be 20–10,000 blocks ahead. |
 | `Rank(cur, host, slug, expectedRevision, choices)` | Only a seat holder may replace their own list before close. Choices are canonical comma-separated seat IDs. Empty input clears all choices. A stale revision is rejected. |
 | `Settle(cur, host, slug)` | At or after close, computes top trading cycles, validates the permutation and every move's consent, then commits the receipt atomically. A repeat call is a no-op. |
 | `Header(host, slug)` | Versioned single-line exchange record. |
@@ -81,7 +81,7 @@ ExchangeSettled(host, slug, moved, rounds)
 | Input | Bound |
 |---|---|
 | Seats | 2–12 |
-| Holder address | Canonical lowercase nonzero bech32 `g1` address |
+| Holder address | Canonical lowercase original-Bech32 (not Bech32m), nonzero `g1` address |
 | Slug | 32 ASCII bytes, lowercase letters/digits/hyphen |
 | Title | 64 bytes, plain-text allowlist |
 | Seat label | 32 bytes, plain-text allowlist |
@@ -153,7 +153,11 @@ EOF
 
 RPC=http://127.0.0.1:26657
 WEB=http://127.0.0.1:8888
-LATEST=$(curl -fsS "$RPC/status" | sed -n 's/.*"latest_block_height":"\([0-9]*\)".*/\1/p')
+latest() {
+  curl -fsS "$RPC/status" |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["result"]["sync_info"]["latest_block_height"])'
+}
+LATEST=$(latest)
 CLOSE=$((LATEST + 100))
 COMMON="--rpc $RPC --chain-id dev --web $WEB --home $E2E/gnokey"
 
@@ -162,11 +166,19 @@ COMMON="--rpc $RPC --chain-id dev --web $WEB --home $E2E/gnokey"
 ./bin/seatbraid rank ":b/$HOST/print-fair" --choices 2,3 --key ada $COMMON
 ./bin/seatbraid rank ":b/$HOST/print-fair" --choices 3   --key bo  $COMMON
 ./bin/seatbraid rank ":b/$HOST/print-fair" --choices 1   --key cy  $COMMON
+
+# The deadline is 100 blocks ahead. Ranking only succeeds before close, and
+# settle only succeeds at or after close, so wait for the committed height.
+while [ "$(latest)" -lt "$CLOSE" ]; do sleep 1; done
 ./bin/seatbraid settle ":b/$HOST/print-fair" --key host $COMMON
 ./bin/seatbraid verify ":b/$HOST/print-fair" --rpc "$RPC" --chain-id dev
 ./bin/seatbraid export ":b/$HOST/print-fair" --rpc "$RPC" --chain-id dev \
   --out "$E2E/door-list.csv"
 ```
+
+To avoid the wait in a manual demo, pass `--close-height` with a shorter window
+(20 blocks is the minimum). `settle` rejects an open exchange, so the height
+check above is a convenience rather than the only guard.
 
 `verify` and `export` need no signing key. The CLI uses `gnokey` for signing and
 keeps password entry in `gnokey`'s terminal prompt; `--password-stdin` is for
@@ -213,13 +225,15 @@ every final seat and round. It reports the first discrepancy and exits nonzero
 on mismatch.
 
 Replay is bound to the selected exchange: `/status` must report the configured
-chain ID and a positive committed height, every query uses that height, a full
-link's realm prefix must match the configured realm, and the returned header
-must name the requested host and slug.
+nonempty chain ID and a positive committed height, every query uses that height,
+a full link's realm prefix must match one exact supported spelling of the
+configured realm, and the returned header must name the requested host and slug.
 
 `verify` and `export` establish consistency with the selected RPC node's
-committed state. They do not cryptographically authenticate an untrusted RPC
-node; without light-client proofs, a node that fabricates a self-consistent
+committed state. They also reject an impossible settled snapshot: the queried
+height must be at or after `closeHeight`, and every nonempty ranking must have
+revision 1 or greater. They do not cryptographically authenticate an untrusted
+RPC node; without light-client proofs, a node that fabricates a self-consistent
 history can still pass. Use a trusted RPC endpoint or add independent block
 proofs before relying on the result for a disputed settlement.
 
@@ -238,7 +252,9 @@ seat or their original seat.
 
 ## Measured costs
 
-Local `gnodev` (chain ID `dev`, 1-second empty blocks), 100,000,000 gas wanted:
+Local `gnodev` (chain ID `dev`, 1-second empty blocks), 100,000,000 gas wanted.
+These signed measurements predate Round 05's stricter roster validation, which
+adds original-Bech32 checksum verification to `Create`:
 
 | Transaction | Gas used | Storage delta |
 |---|---:|---:|
@@ -250,37 +266,39 @@ Local `gnodev` (chain ID `dev`, 1-second empty blocks), 100,000,000 gas wanted:
 | `Settle` 4 seats | 48,469,618 | — |
 | `Settle` 12 seats, 12 rounds | 51,320,428 | — |
 
-The 100,000,000 gas setting leaves about 1.9× headroom over the measured maximum
-of 51.3M. The CLI defaults to 100,000,000 gas.
+The 100,000,000 gas setting still covers the current operations. The largest
+current realm metric is about 57.7M cycles, and the 4-seat open/rank/settle
+filetest uses 29,668,614 gas. The CLI defaults to 100,000,000 gas.
 
-`gno test -print-runtime-metrics` on the pure matcher (test harness included):
-
-| Test | Gas |
-|---|---:|
-| Abstention | 483,614 |
-| Two-way trade | 492,272 |
-| Print-fair three-way | 600,678 |
-| Disjoint cycles | 602,546 |
-| Competition for one seat | 593,249 |
-| Fallback chain, four rounds | 821,890 |
-| Twelve-seat cycle | 1,032,165 |
-| Twelve-round single elimination | 3,059,157 |
-
-Realm metric tests (test harness included):
+`gno test -print-runtime-metrics` on the pure matcher (test harness included,
+rounded):
 
 | Test | Gas |
 |---|---:|
-| Maximum 12-seat roster creation | 42,424,395 |
-| Maximum 11-choice ranking | 44,800,264 |
-| Twelve-seat cycle settlement | 47,550,832 |
-| Twelve-round single-elimination settlement | 49,243,067 |
+| Abstention | 2.5M |
+| Two-way trade | 2.4M |
+| Print-fair three-way | 2.6M |
+| Disjoint cycles | 2.6M |
+| Competition for one seat | 2.6M |
+| Fallback chain, four rounds | 2.9M |
+| Twelve-seat cycle | 3.1M |
+| Twelve-round single elimination | 4.9M |
+
+Realm metric tests (test harness included, rounded):
+
+| Test | Gas |
+|---|---:|
+| Maximum 12-seat roster creation | 51.2M |
+| Maximum 11-choice ranking | 53.5M |
+| Twelve-seat cycle settlement | 56.3M |
+| Twelve-round single-elimination settlement | 57.7M |
 
 Filetest goldens:
 
-- `z_print_fair_filetest.gno`: full open/rank/settle flow, Gas `26,251,712`,
+- `z_print_fair_filetest.gno`: full open/rank/settle flow, Gas `29,668,614`,
   storage `+139,957b`, and all five events.
 - `z_storage_filetest.gno`: two-seat `Create`, storage
-  `gno.land/r/g12t0.../seatbraid/v1: 138549`.
+  `gno.land/r/g12t0.../seatbraid/v1: 138576`.
 
 ## Security notes
 
@@ -318,13 +336,15 @@ Earlier rounds also exercised these guard cases:
 
 ## Status
 
-Round 04 preserves the full HTTPS RPC endpoint in the signing adapter, requires
-canonical lowercase nonzero roster addresses, binds keyless replay to the
-requested realm, chain, height, and exchange, validates a complete snapshot
-before exporting, aborts interactive ranking on read errors, reconciles
-uncertain settlement broadcasts, and shows the public-data and transaction
-terms before signing. Local suites and the `gnodev` end-to-end flow pass; live
-Onyx deployment is the next round.
+Round 05 requires the realm to store only canonical lowercase original-Bech32
+(non-Bech32m) nonzero addresses, binds full exchange links to exact realm-path
+spellings, requires a nonempty chain ID, and rejects settled snapshots before
+`closeHeight` or with a nonempty ranking at revision 0. Transaction lookup now
+decodes the pinned Gno v1.8.0 Amino response, including quoted heights and
+`ResponseBase.Error` rejections. The matcher validates every listed choice ID
+up front, and `export` preserves restrictive destination permissions and uses
+mode `0600` for a fresh door list. Local suites and the `gnodev` end-to-end flow
+pass; live Onyx deployment is the next round.
 
 ## License
 

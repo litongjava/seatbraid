@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -98,6 +99,23 @@ func TestStatusRejectsWrongChainAndZeroHeight(t *testing.T) {
 	defer zero.Close()
 	if _, err := testClient(t, zero.URL).latestHeight(); err == nil || !strings.Contains(err.Error(), "positive") {
 		t.Fatalf("zero height error = %v", err)
+	}
+}
+
+func TestChainIDIsRequired(t *testing.T) {
+	for _, chainID := range []string{"", "   "} {
+		if _, err := newRPCClient("http://127.0.0.1:26657", chainID); err == nil || !strings.Contains(err.Error(), "chain ID") {
+			t.Fatalf("chain ID %q error = %v", chainID, err)
+		}
+	}
+
+	srv := rpcTestServerWithStatus(t, "dev", "123", func(method, data string) (string, uint32, string) {
+		return "", 0, ""
+	})
+	defer srv.Close()
+	client := &rpcClient{url: srv.URL, chainID: "", http: srv.Client()}
+	if _, _, err := client.status(); err == nil || !strings.Contains(err.Error(), "chain ID") {
+		t.Fatalf("unconfigured client error = %v", err)
 	}
 }
 
@@ -228,7 +246,7 @@ func TestQueryEvalResponseBase(t *testing.T) {
 }
 
 func TestFetchExchangeAt(t *testing.T) {
-	header := "seatbraid/v1|" + testHost + "|print-fair|Print Fair|130|4|true|1"
+	header := "seatbraid/v1|" + testHost + "|print-fair|Print Fair|100|4|true|1"
 	rows := []string{
 		"seatbraid/v1|1|" + testAda + "|Printmaking|2,3|1|2|1",
 		"seatbraid/v1|2|" + testBo + "|Ceramics|3|1|3|1",
@@ -254,7 +272,7 @@ func TestFetchExchangeAt(t *testing.T) {
 	if h.SeatCount != 4 || !h.Settled || len(gotRows) != 4 {
 		t.Fatalf("header = %+v rows = %d", h, len(gotRows))
 	}
-	if _, moved, err := verifyAllocation(h, gotRows); err != nil || moved != 3 {
+	if _, moved, err := verifyAllocation(h, gotRows, 123); err != nil || moved != 3 {
 		t.Fatalf("verify moved = %d err = %v", moved, err)
 	}
 }
@@ -282,8 +300,9 @@ func TestFetchExchangeRejectsIdentityMismatch(t *testing.T) {
 	}
 }
 
-func TestQueryTx(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func txQueryServer(t *testing.T, result string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req rpcRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Fatal(err)
@@ -295,21 +314,54 @@ func TestQueryTx(t *testing.T) {
 		if params["hash"] != "aGFzaA==" {
 			t.Fatalf("hash = %v", params["hash"])
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{
-			"jsonrpc": "2.0",
-			"id":      1,
-			"result": map[string]any{
-				"height":    130,
-				"tx_result": map[string]any{"code": 0, "log": ""},
-			},
-		})
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":`+result+`}`)
 	}))
-	defer srv.Close()
-	height, code, logText, err := testClient(t, srv.URL).queryTx("aGFzaA==")
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestQueryTxPinnedAminoResponses(t *testing.T) {
+	const aminoSuccess = `{"hash":"aGFzaA==","height":"130","index":0,"tx_result":{"Error":null,"Data":null,"Events":null,"Log":"","Info":"","GasWanted":"100000000","GasUsed":"51320428"},"tx":{}}`
+	const aminoRejection = `{"hash":"aGFzaA==","height":"130","index":0,"tx_result":{"Error":{"@type":"/abci.StringError","value":"out of gas"},"Data":null,"Events":null,"Log":"","Info":""},"tx":{}}`
+	const nestedRejection = `{"height":"131","tx_result":{"ResponseBase":{"Error":{"msg":"stale revision"},"Log":"guard log"}}}`
+	tests := []struct {
+		name       string
+		result     string
+		wantHeight int64
+		wantCode   uint32
+		wantLog    string
+		wantErr    string
+	}{
+		{"amino success quoted height", aminoSuccess, 130, 0, "", ""},
+		{"numeric height success", `{"height":130,"tx_result":{"code":0,"log":""}}`, 130, 0, "", ""},
+		{"amino StringError rejection", aminoRejection, 130, 1, "out of gas", ""},
+		{"nested ResponseBase rejection", nestedRejection, 131, 1, "stale revision", ""},
+		{"flat code rejection", `{"height":"130","tx_result":{"code":7,"log":"boom"}}`, 130, 7, "boom", ""},
+		{"deliver_tx fallback", `{"height":"130","tx_result":null,"deliver_tx":{"ResponseBase":{"Error":{"@type":"/abci.StringError","value":"guard rejected"}}}}`, 130, 1, "guard rejected", ""},
+		{"malformed height", `{"height":"12x","tx_result":{"Error":null}}`, 0, 0, "", "height"},
+		{"missing height", `{"tx_result":{"Error":null}}`, 0, 0, "", "height"},
+		{"zero height", `{"height":"0","tx_result":{"Error":null}}`, 0, 0, "", "positive"},
+		{"missing delivery outcome", `{"height":"130"}`, 0, 0, "", "delivery outcome"},
+		{"malformed code", `{"height":"130","tx_result":{"code":true}}`, 0, 0, "", "code"},
 	}
-	if height != 130 || code != 0 || logText != "" {
-		t.Fatalf("tx = %d %d %q", height, code, logText)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := txQueryServer(t, tc.result)
+			defer srv.Close()
+			height, code, logText, err := testClient(t, srv.URL).queryTx("aGFzaA==")
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("error = %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if height != tc.wantHeight || code != tc.wantCode {
+				t.Fatalf("height = %d code = %d", height, code)
+			}
+			if !strings.Contains(logText, tc.wantLog) {
+				t.Fatalf("log = %q, want %q", logText, tc.wantLog)
+			}
+		})
 	}
 }

@@ -124,9 +124,12 @@ func TestParseExchangeLink(t *testing.T) {
 	forms := []string{
 		":b/" + testHost + "/print-fair",
 		realm + ":b/" + testHost + "/print-fair",
+		"/" + realm + ":b/" + testHost + "/print-fair",
 		"http://localhost:8888/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair",
-		"http://localhost:8888/r/" + realm + ":b/" + testHost + "/print-fair",
+		"http://localhost:8888/" + realm + ":b/" + testHost + "/print-fair",
 		"http://localhost:8888/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair/receipt",
+		realmURLPath(realm) + ":b/" + testHost + "/print-fair",
+		"/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair",
 		testHost + "/print-fair",
 	}
 	for _, form := range forms {
@@ -147,6 +150,14 @@ func TestParseExchangeLink(t *testing.T) {
 		"gno.land/r/other/seatbraid/v1:b/" + testHost + "/print-fair",
 		strings.ToUpper(realm) + ":b/" + testHost + "/print-fair",
 		":b/" + testZeroAddress + "/print-fair",
+		// Nested or repeated prefixes must not normalize to the configured
+		// realm. These spellings all collapsed to the same path under the old
+		// repeated-stripping comparison.
+		"http://localhost:8888/r/" + realm + ":b/" + testHost + "/print-fair",
+		"r/" + realm + ":b/" + testHost + "/print-fair",
+		"gno.land/" + realm + ":b/" + testHost + "/print-fair",
+		"r/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair",
+		"gno.land/r/r/" + realmURLPath(realm) + ":b/" + testHost + "/print-fair",
 	}
 	for _, form := range bad {
 		if _, _, err := parseExchangeLink(form, realm); err == nil {
@@ -233,7 +244,7 @@ func TestVerifyAllocation(t *testing.T) {
 		{Version: formatVersion, ID: 3, Holder: testCy, Label: "Bookbinding", Choices: "1", Revision: 1, Assigned: 1, Round: 1},
 		{Version: formatVersion, ID: 4, Holder: testDan, Label: "Photography", Choices: "", Revision: 0, Assigned: 4, Round: 1},
 	}
-	res, moved, err := verifyAllocation(header, rows)
+	res, moved, err := verifyAllocation(header, rows, 130)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,19 +254,56 @@ func TestVerifyAllocation(t *testing.T) {
 
 	modified := append([]seatRecord(nil), rows...)
 	modified[2].Assigned = 4
-	if _, _, err := verifyAllocation(header, modified); err == nil {
+	if _, _, err := verifyAllocation(header, modified, 130); err == nil {
 		t.Fatal("modified receipt passed verification")
 	}
 
 	differentLabels := append([]seatRecord(nil), rows...)
 	differentLabels[3].Label = "Printmaking"
-	if _, _, err := verifyAllocation(header, differentLabels); err == nil {
+	if _, _, err := verifyAllocation(header, differentLabels, 130); err == nil {
 		t.Fatal("duplicate label passed verification")
 	}
 
 	missingRow := append([]seatRecord(nil), rows[:3]...)
 	missingRow[2].ID = 4
-	if _, _, err := verifyAllocation(header, missingRow); err == nil {
+	if _, _, err := verifyAllocation(header, missingRow, 130); err == nil {
 		t.Fatal("missing seat row passed verification")
+	}
+}
+
+func TestVerifyAllocationRejectsImpossiblePhaseAndRevision(t *testing.T) {
+	header := headerRecord{
+		Version: formatVersion, Host: testHost, Slug: "print-fair", Title: "Print Fair",
+		CloseHeight: 130, SeatCount: 4, Settled: true, RoundCount: 1,
+	}
+	rows := []seatRecord{
+		{Version: formatVersion, ID: 1, Holder: testAda, Label: "Printmaking", Choices: "2,3", Revision: 1, Assigned: 2, Round: 1},
+		{Version: formatVersion, ID: 2, Holder: testBo, Label: "Ceramics", Choices: "3", Revision: 1, Assigned: 3, Round: 1},
+		{Version: formatVersion, ID: 3, Holder: testCy, Label: "Bookbinding", Choices: "1", Revision: 1, Assigned: 1, Round: 1},
+		{Version: formatVersion, ID: 4, Holder: testDan, Label: "Photography", Choices: "", Revision: 0, Assigned: 4, Round: 1},
+	}
+	if _, _, err := verifyAllocation(header, rows, 129); err == nil || !strings.Contains(err.Error(), "before close height") {
+		t.Fatalf("early settled snapshot error = %v", err)
+	}
+	if _, _, err := verifyAllocation(header, rows, 130); err != nil {
+		t.Fatalf("boundary snapshot rejected: %v", err)
+	}
+
+	revisionZero := append([]seatRecord(nil), rows...)
+	revisionZero[0].Revision = 0
+	if _, _, err := verifyAllocation(header, revisionZero, 130); err == nil || !strings.Contains(err.Error(), "revision 0") {
+		t.Fatalf("nonempty ranking at revision 0 error = %v", err)
+	}
+
+	abstainHeader := headerRecord{
+		Version: formatVersion, Host: testHost, Slug: "print-fair", Title: "Print Fair",
+		CloseHeight: 10, SeatCount: 2, Settled: true, RoundCount: 1,
+	}
+	abstainRows := []seatRecord{
+		{Version: formatVersion, ID: 1, Holder: testAda, Label: "Printmaking", Choices: "", Revision: 0, Assigned: 1, Round: 1},
+		{Version: formatVersion, ID: 2, Holder: testBo, Label: "Ceramics", Choices: "", Revision: 0, Assigned: 2, Round: 1},
+	}
+	if _, _, err := verifyAllocation(abstainHeader, abstainRows, 10); err != nil {
+		t.Fatalf("cleared ranking at revision 0 rejected: %v", err)
 	}
 }

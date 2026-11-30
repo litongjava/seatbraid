@@ -90,7 +90,7 @@ func main(cur realm) {
 // [Back to the exchange](/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g1wymu47drhr0kuq2098m792lytgtj2nyx77yrsm/print-fair)
 
 // Gas:
-// 26251712
+// 29668614
 
 // Events:
 // [

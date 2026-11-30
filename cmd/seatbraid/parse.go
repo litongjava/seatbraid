@@ -288,21 +288,38 @@ func formatChoiceIDs(ids []int) string {
 	return strings.Join(parts, ",")
 }
 
-// normalizeRealmPath reduces the known gnoweb and package-path spellings of a
-// realm path to one comparable form.
-func normalizeRealmPath(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.TrimPrefix(s, "/")
-	for {
-		switch {
-		case strings.HasPrefix(s, "gno.land/"):
-			s = strings.TrimPrefix(s, "gno.land/")
-		case strings.HasPrefix(s, "r/"):
-			s = strings.TrimPrefix(s, "r/")
-		default:
-			return s
-		}
+// realmPathForms lists the exact spellings accepted for a configured realm:
+// the package path itself, its absolute-path form, and the corresponding
+// gnoweb path with or without the gno.land domain. It never strips a
+// repeated prefix, so nested or reordered prefixes cannot compare equal.
+func realmPathForms(realm string) []string {
+	r := strings.TrimSpace(realm)
+	r = strings.TrimPrefix(r, "/")
+	if r == "" {
+		return nil
 	}
+	forms := make([]string, 0, 4)
+	add := func(form string) {
+		for _, existing := range forms {
+			if existing == form {
+				return
+			}
+		}
+		forms = append(forms, form)
+	}
+	if strings.HasPrefix(r, "gno.land/") {
+		add(r)
+		add("/" + r)
+		relative := strings.TrimPrefix(r, "gno.land/")
+		add(relative)
+		add("/" + relative)
+	} else {
+		add("gno.land/" + r)
+		add("/gno.land/" + r)
+		add(r)
+		add("/" + r)
+	}
+	return forms
 }
 
 func checkLinkRealm(prefix, realm string) error {
@@ -314,10 +331,12 @@ func checkLinkRealm(prefix, realm string) error {
 		}
 		p = u.Path
 	}
-	if normalizeRealmPath(p) != normalizeRealmPath(realm) {
-		return fmt.Errorf("exchange link realm %q does not match configured realm %q", prefix, realm)
+	for _, form := range realmPathForms(realm) {
+		if p == form {
+			return nil
+		}
 	}
-	return nil
+	return fmt.Errorf("exchange link realm %q does not match configured realm %q", prefix, realm)
 }
 
 // parseExchangeLink accepts a gnoweb URL, a package path link, a bare
