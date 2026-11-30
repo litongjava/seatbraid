@@ -266,9 +266,11 @@ adds original-Bech32 checksum verification to `Create`:
 | `Settle` 4 seats | 48,469,618 | — |
 | `Settle` 12 seats, 12 rounds | 51,320,428 | — |
 
-The 100,000,000 gas setting still covers the current operations. The largest
-current realm metric is about 57.7M cycles, and the 4-seat open/rank/settle
-filetest uses 29,668,614 gas. The CLI defaults to 100,000,000 gas.
+The 100,000,000 gas setting leaves more than 25% headroom over the measured
+maximum. The worst-case realm measurement is 57,781,728 gas cycles; a 25%
+allowance is 72,227,160 gas, well within the 100,000,000 release gas setting.
+The 4-seat open/rank/settle filetest uses 29,668,614 gas. The CLI defaults to
+100,000,000 gas.
 
 `gno test -print-runtime-metrics` on the pure matcher (test harness included,
 rounded):
