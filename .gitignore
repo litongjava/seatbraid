@@ -1,4 +1,5 @@
 bin/
 /cmd/seatbraid/seatbraid
+/temp/
 *.db
 .DS_Store

@@ -25,6 +25,7 @@ r/seatbraid/                 exchange realm, guards, state, native views
 r/seatbraid/filetests/       native-view, event, gas, storage, and guard tests
 cmd/seatbraid/               companion CLI and independent Go verifier
 fixtures/print-fair/         roster, choices, and expected door list
+deployments/onyx-1.json      live onyx-1 deployment, settlement, and guards
 LICENSE                      MIT
 ```
 
@@ -34,6 +35,27 @@ Release paths:
 gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1
 gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1
 ```
+
+## Architecture
+
+Seatbraid is three layers with one source of truth on chain:
+
+- `p/seatmatch` is a stateless top-trading-cycles matcher. It takes fixed-size
+  choice arrays and returns a permutation plus round numbers; it imports no
+  realm and holds no state.
+- `r/seatbraid` is the exchange realm. `Create` stores an immutable roster and
+  deadline. `Rank` is a compare-and-swap write by the seat holder. `Settle`
+  reads the stored choices, runs the matcher, checks the permutation and every
+  move's consent, then commits the receipt and emits `ExchangeSettled`.
+  `Header`, `SeatRow`, and `Render` are read-only views.
+- `cmd/seatbraid` is a companion CLI. `open`, `rank`, and `settle` sign
+  `MsgCall` transactions through `gnokey`; `verify` and `export` are keyless
+  and replay one committed height with an independently written Go TTC
+  implementation.
+
+The realm never moves coins. It has no escrow, no withdrawal path, and no
+organizer override; a seat holder is the only address that can change that
+seat's ranking.
 
 ## Matching rule
 
@@ -184,6 +206,54 @@ check above is a convenience rather than the only guard.
 keeps password entry in `gnokey`'s terminal prompt; `--password-stdin` is for
 scripted local tests only.
 
+## Live deployment (onyx-1)
+
+The deployment record is [`deployments/onyx-1.json`](deployments/onyx-1.json).
+It binds the deployed code to commit `1faec1ed2db920be89244236b2ca22ed3372074d`.
+
+| Item | Value |
+|---|---|
+| Chain | `onyx-1` |
+| RPC | `https://rpc.onyx.testnets.gno.land:443` |
+| Deployer / host | `g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784` |
+| Pure package | `gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1` |
+| Pure submit / active | 1529731 / 1529740 |
+| Realm package | `gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1` |
+| Realm submit / active | 1529759 / 1529767 |
+| Exchange | `g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b` |
+| Settlement | height 1529970, tx `2Wgs7nn9lmbWwQv+djfx3JebmyGl2jdwZu6w3fbzKVk=` |
+
+Open the live exchange and receipt:
+
+- Exchange: https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b
+- Receipt: https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b/receipt
+
+The keyless replay at the settlement height produced:
+
+```text
+verified 4 seats at height 1529970
+rounds: 1
+moved: 3, kept: 1
+```
+
+Guard transactions are committed rejections that leave the settled record
+unchanged:
+
+| Guard | Height | Committed rejection |
+|---|---:|---|
+| Public forwarder `Forward(...)` | 1529934 | `invalid non-origin call` |
+| `Rank` with attached coins | 1529931 | `Rank: attached coins are not accepted` |
+| `Rank` with a stale revision | 1529925 | `Rank: stale revision` |
+
+Onyx's `vm` params restrict `MsgRun` to the single address in
+`run_submitters`; the signed MsgRun fixture was rejected at CheckTx before it
+could be included, so no committed MsgRun evidence exists for this deployment.
+The realm's origin guard is also covered by the forwarder call above and by the
+native guard filetests.
+
+Demo video walkthrough (release asset):
+https://github.com/litongjava/seatbraid/releases/download/v1.0.0/seatbraid-demo.mp4
+
 ## Fixture walkthrough
 
 [`fixtures/print-fair/roster.csv`](fixtures/print-fair/roster.csv) fixes the
@@ -255,6 +325,28 @@ The Gno test is `p/seatmatch.TestFourSeatExhaustiveDigest`; the Go test is
 rounds, assigns each seat exactly once, and gives each person either a listed
 seat or their original seat.
 
+## Reproduction
+
+From a clean checkout of `1faec1ed2db920be89244236b2ca22ed3372074d`:
+
+```bash
+export GNOROOT=/home/dev/.gno/gno-src-v1.8.0
+(cd cmd/seatbraid && GOTOOLCHAIN=local go test ./... && GOTOOLCHAIN=local go build -o ../../bin/seatbraid .)
+gno test -root-dir "$GNOROOT" -p 1 ./p/seatmatch ./r/seatbraid
+```
+
+The recorded live snapshot can be replayed without a key:
+
+```bash
+LINK=https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b/receipt
+./bin/seatbraid verify "$LINK" --rpc https://rpc.onyx.testnets.gno.land:443 \
+  --chain-id onyx-1 --realm gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1 \
+  --height 1529970
+./bin/seatbraid export "$LINK" --rpc https://rpc.onyx.testnets.gno.land:443 \
+  --chain-id onyx-1 --realm gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1 \
+  --height 1529970 --out door-list.csv
+```
+
 ## Measured costs
 
 Local `gnodev` (chain ID `dev`, 1-second empty blocks), 100,000,000 gas wanted.
@@ -307,6 +399,23 @@ Filetest goldens:
 - `z_storage_filetest.gno`: two-seat `Create`, storage
   `gno.land/r/g12t0.../seatbraid/v1: 138576`.
 
+### Onyx (`onyx-1`) measurements
+
+Signed transactions from the live deployment (gas used, `1ugnot/1000gas`):
+
+| Transaction | Gas used | Storage delta |
+|---|---:|---:|
+| `addpkg` p/seatmatch | 20,605,269 | — |
+| `addpkg` r/seatbraid | 84,113,234 | — |
+| `addpkg` forwarder | 3,107,386 | — |
+| `Create` 4 seats | 28,504,112 | 141,002 bytes |
+| `Rank` 4 seats, 2 choices | 48,442,517 | — |
+| `Settle` 4 seats | 49,205,637 | — |
+
+`Create` locked 14,100,200ugnot of storage deposit on this exchange. The
+forwarder submit height, activation heights, and guard transactions are in
+`deployments/onyx-1.json`.
+
 ## Security notes
 
 - Every mutator rejects attached coins. There is no escrow, balance credit, or
@@ -319,6 +428,27 @@ Filetest goldens:
   returns without a second event.
 - Addresses, reservations, and choices are public, including replaced choices
   in earlier transactions. The CLI prints this warning before signing.
+
+## Limitations
+
+- `verify` and `export` trust the selected RPC node's committed state. They
+  re-run the matcher and reject an inconsistent receipt, but they do not verify
+  light-client proofs; a node that fabricates a self-consistent history can
+  still pass. Use a trusted RPC or add proofs for a disputed settlement.
+- Onyx's `vm/qeval` and `vm/qrender` endpoints are not height-pinned in the
+  node build used for this deployment: they execute the current package against
+  the current state even when a historical height is requested. The deployment
+  record keeps the settled snapshot those endpoints return beside the true open
+  snapshot captured before settlement.
+- Onyx restricts `MsgRun` to the address in `run_submitters`; a public
+  submitter cannot commit the MsgRun guard fixture. The forwarder, attached
+  coin, and stale revision guards are committed.
+- Deployment uses Onyx's inert submission policy: the packages were parked
+  until the gpao approver enabled them. Activation heights in the record are the
+  first heights where the packages were callable.
+- This release has not been independently security-reviewed. The local suites,
+  the gno.land end-to-end flow, and the live Onyx transactions above are the
+  evidence provided.
 
 ## Local end-to-end evidence
 
@@ -343,15 +473,13 @@ Earlier rounds also exercised these guard cases:
 
 ## Status
 
-Round 05 requires the realm to store only canonical lowercase original-Bech32
-(non-Bech32m) nonzero addresses, binds full exchange links to exact realm-path
-spellings, requires a nonempty chain ID, and rejects settled snapshots before
-`closeHeight` or with a nonempty ranking at revision 0. Transaction lookup now
-decodes the pinned Gno v1.8.0 Amino response, including quoted heights and
-`ResponseBase.Error` rejections. The matcher validates every listed choice ID
-up front, and `export` preserves restrictive destination permissions and uses
-mode `0600` for a fresh door list. Local suites and the `gnodev` end-to-end flow
-pass; live Onyx deployment is the next round.
+Round 10 deployed the source commit on Onyx (`onyx-1`) under
+`gno.land/{p,r}/g12t0.../.../v1`, settled the four-seat `print-fair-2026b`
+exchange, published the receipt, and committed three guard rejections. The
+local suites pass. `MsgRun` is restricted by Onyx's `run_submitters` param, so
+the MsgRun guard fixture is not committed; see Limitations. The full deployment
+record, including package submit/activation heights and the settlement
+transaction, is [`deployments/onyx-1.json`](deployments/onyx-1.json).
 
 ## License
 

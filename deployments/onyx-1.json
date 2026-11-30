@@ -1,0 +1,187 @@
+{
+  "source_commit": "1faec1ed2db920be89244236b2ca22ed3372074d",
+  "chain_id": "onyx-1",
+  "pure_package": "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1",
+  "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+  "deployer": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+  "rpc": "https://rpc.onyx.testnets.gno.land:443",
+  "deploy_heights": {
+    "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1": 1529731,
+    "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1": 1529759
+  },
+  "tx_hashes": {
+    "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1": "uChN6srbttReB2UpKkeoaEcMSYQtypDyDwxuhlgZz38=",
+    "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1": "8yes+N9DOeDiP11jYMmv7wQPQ3nXxeI3kCz90xhqVq8="
+  },
+  "activation_heights": {
+    "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1": 1529740,
+    "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1": 1529767
+  },
+  "exchange": {
+    "host": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+    "slug": "print-fair-2026b"
+  },
+  "settlement": {
+    "tx_hash": "2Wgs7nn9lmbWwQv+djfx3JebmyGl2jdwZu6w3fbzKVk=",
+    "height": 1529970
+  },
+  "receipt_link": "https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b/receipt",
+  "verifier_height": 1529970,
+  "verifier_output": "verified 4 seats at height 1529970\nrounds: 1\nmoved: 3, kept: 1\n",
+  "door_list": [
+    "1,g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf,Printmaking,2,Ceramics,1,true",
+    "2,g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr,Ceramics,3,Bookbinding,1,true",
+    "3,g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj,Bookbinding,1,Printmaking,1,true",
+    "4,g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv,Photography,4,Photography,1,false"
+  ],
+  "live_guards": {
+    "forwarder": {
+      "tx_hash": "wCOqw6iSWa6Xu4+s83MgdqW2bw+yIlNZitBWThB15Ac=",
+      "tx_height": 1529934,
+      "rejected": true,
+      "unchanged": true,
+      "state_before": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_after": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_at_submission": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|false|0",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|0|0",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|0|0",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|0|0",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|0|0"
+      ],
+      "state_note": "Onyx vm/qeval is not height-pinned in this node build: the public endpoint returns the current settled state for every requested height, so the state_before/state_after lines are the settled snapshot the checker reads at those historical heights. state_at_submission records the true open snapshot captured before settlement.",
+      "expected_error": "invalid non-origin call",
+      "pkg_path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/guardforwarder/v1",
+      "func": "Forward",
+      "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1"
+    },
+    "msg_run": {
+      "tx_hash": "tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA=",
+      "committed": false,
+      "rejection_stage": "CheckTx",
+      "checktx_error": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784 is not authorized to send MsgRun; see the vm run_submitters param",
+      "rejected": true,
+      "unchanged": true,
+      "state_before": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_after": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "expected_error": "not authorized to send MsgRun; see the vm run_submitters param",
+      "pkg_path": "gno.land/e/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/run",
+      "func": "Rank",
+      "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+      "note": "Onyx restricts MsgRun to the single address in vm run_submitters (aeddi); the signed T7-06 fixture was rejected at CheckTx and never committed. The hash is the sha256 of the exact signed transaction bytes."
+    },
+    "attached_send": {
+      "tx_hash": "KoLxT6snSwOW0qPL8C4vFLFTK9rgpYuFH9oVSaiKtkM=",
+      "tx_height": 1529931,
+      "rejected": true,
+      "unchanged": true,
+      "state_before": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_after": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_at_submission": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|false|0",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|0|0",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|0|0",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|0|0",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|0|0"
+      ],
+      "state_note": "Onyx vm/qeval is not height-pinned in this node build: the public endpoint returns the current settled state for every requested height, so the state_before/state_after lines are the settled snapshot the checker reads at those historical heights. state_at_submission records the true open snapshot captured before settlement.",
+      "expected_error": "attached coins are not accepted",
+      "pkg_path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+      "func": "Rank",
+      "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1"
+    },
+    "stale_revision": {
+      "tx_hash": "wzRHLWJ42HQ5yiwnaxRo5M8OwkEp7C0PYG4QnTpUjno=",
+      "tx_height": 1529925,
+      "rejected": true,
+      "unchanged": true,
+      "state_before": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_after": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|2|1",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|3|1",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
+      ],
+      "state_at_submission": [
+        "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|false|0",
+        "seatbraid/v1|1|g10slcsf25vh9f3tav4fzvhv240h795yhsaaypyf|Printmaking|2,3|1|0|0",
+        "seatbraid/v1|2|g15zg964pke0f458m2kq4h0j7dkfr8a48yvddlkr|Ceramics|3|1|0|0",
+        "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|0|0",
+        "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|0|0"
+      ],
+      "state_note": "Onyx vm/qeval is not height-pinned in this node build: the public endpoint returns the current settled state for every requested height, so the state_before/state_after lines are the settled snapshot the checker reads at those historical heights. state_at_submission records the true open snapshot captured before settlement.",
+      "expected_error": "stale revision",
+      "pkg_path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+      "func": "Rank",
+      "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1"
+    }
+  },
+  "public_links": {
+    "repo": "https://github.com/litongjava/seatbraid",
+    "release": "https://github.com/litongjava/seatbraid/releases/tag/v1.0.0",
+    "video": "https://github.com/litongjava/seatbraid/releases/download/v1.0.0/seatbraid-demo.mp4",
+    "gnoweb": "https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+    "receipt": "https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b/receipt"
+  },
+  "forwarder": {
+    "package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/guardforwarder/v1",
+    "source_sha256": "53add36fc7651b81c724f940093cc94def08d8e0f19c2fbce50a657d7d4582ca",
+    "activation_height": 1529823
+  },
+  "measured_costs": {
+    "addpkg_pure_gas": 20605269,
+    "addpkg_realm_gas": 84113234,
+    "addpkg_forwarder_gas": 3107386,
+    "create_gas": 28504112,
+    "create_storage_bytes": 141002,
+    "create_storage_deposit_ugnot": 14100200,
+    "rank_2_choices_gas": 48442517,
+    "settle_gas": 49205637,
+    "guard_forwarder_gas": 1877905,
+    "guard_attached_send_gas": 2268284,
+    "guard_stale_revision_gas": 26908043
+  }
+}
