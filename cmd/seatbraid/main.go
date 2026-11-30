@@ -112,8 +112,8 @@ Usage:
   seatbraid open <roster.csv> [--slug name] [--title text] [--close-height N]
   seatbraid rank <exchange-link> [--choices 2,3 | --clear]
   seatbraid settle <exchange-link>
-  seatbraid verify <exchange-link>
-  seatbraid export <exchange-link> [--out door-list.csv]
+  seatbraid verify <exchange-link> [--height H]
+  seatbraid export <exchange-link> [--height H] [--out door-list.csv]
 
 Common flags:
   --rpc URL          Tendermint RPC (default onyx-1, or SEATBRAID_RPC)
@@ -124,7 +124,8 @@ Common flags:
   --web URL          gnoweb base URL for links
   --yes              skip confirmation prompts
 
-verify and export need no signing key.
+verify and export need no signing key. Pass --height H to replay the snapshot
+at one recorded committed height instead of the node's latest height.
 `)
 }
 

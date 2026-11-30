@@ -224,6 +224,11 @@ runs a separately written Go implementation of top trading cycles, and compares
 every final seat and round. It reports the first discrepancy and exits nonzero
 on mismatch.
 
+Pass `--height H` to `verify` or `export` to replay the snapshot at a recorded
+committed height instead of the node's latest height. This reproduces a
+published receipt after the chain has advanced; `/status` still binds the
+configured chain ID, and `H` must not exceed the node's committed tip.
+
 Replay is bound to the selected exchange: `/status` must report the configured
 nonempty chain ID and a positive committed height, every query uses that height,
 a full link's realm prefix must match one exact supported spelling of the

@@ -10,25 +10,29 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 )
 
 type fakeExchange struct {
-	mu          sync.Mutex
-	chainID     string
-	height      int64
-	host        string
-	slug        string
-	title       string
-	closeHeight int64
-	settled     bool
-	rows        []seatRecord
-	txFound     bool
-	txEmpty     bool
-	txCode      uint32
-	txLog       string
+	mu           sync.Mutex
+	chainID      string
+	height       int64
+	expectHeight int64
+	statusCalls  int
+	host         string
+	slug         string
+	title        string
+	closeHeight  int64
+	settled      bool
+	rows         []seatRecord
+	txFound      bool
+	txEmpty      bool
+	txRaw        json.RawMessage
+	txCode       uint32
+	txLog        string
 }
 
 func newFakeExchange(rows []seatRecord, closeHeight int64, settled bool) *fakeExchange {
@@ -61,6 +65,7 @@ func (f *fakeExchange) setTx(found bool, code uint32, logText string) {
 	defer f.mu.Unlock()
 	f.txFound = found
 	f.txEmpty = false
+	f.txRaw = nil
 	f.txCode = code
 	f.txLog = logText
 }
@@ -70,6 +75,21 @@ func (f *fakeExchange) setEmptyTx() {
 	defer f.mu.Unlock()
 	f.txFound = true
 	f.txEmpty = true
+	f.txRaw = nil
+}
+
+func (f *fakeExchange) setRawTx(raw string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.txFound = true
+	f.txEmpty = false
+	f.txRaw = json.RawMessage(raw)
+}
+
+func (f *fakeExchange) statusCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.statusCalls
 }
 
 func (f *fakeExchange) headerText() string {
@@ -107,6 +127,7 @@ func (f *fakeExchange) server(t *testing.T) *httptest.Server {
 		switch req.Method {
 		case "status":
 			f.mu.Lock()
+			f.statusCalls++
 			chainID := f.chainID
 			height := f.height
 			f.mu.Unlock()
@@ -144,6 +165,12 @@ func (f *fakeExchange) server(t *testing.T) *httptest.Server {
 				}
 			}
 			responseHeight, _ := params["height"].(string)
+			f.mu.Lock()
+			expectHeight := f.expectHeight
+			f.mu.Unlock()
+			if expectHeight > 0 && responseHeight != strconv.FormatInt(expectHeight, 10) {
+				t.Errorf("query height = %q, want %d", responseHeight, expectHeight)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"jsonrpc": "2.0", "id": 1,
 				"result": map[string]any{
@@ -159,6 +186,7 @@ func (f *fakeExchange) server(t *testing.T) *httptest.Server {
 			f.mu.Lock()
 			found := f.txFound
 			empty := f.txEmpty
+			rawTx := append(json.RawMessage(nil), f.txRaw...)
 			code := f.txCode
 			logText := f.txLog
 			height := f.height
@@ -170,9 +198,12 @@ func (f *fakeExchange) server(t *testing.T) *httptest.Server {
 				})
 				return
 			}
-			txResult := map[string]any{"code": code, "log": logText}
+			var txResult any = map[string]any{"code": code, "log": logText}
 			if empty {
 				txResult = map[string]any{}
+			}
+			if len(rawTx) > 0 {
+				txResult = rawTx
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"jsonrpc": "2.0", "id": 1,
@@ -244,6 +275,27 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 	os.Stdout = w
 	runErr := fn()
 	os.Stdout = old
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	return string(out), runErr
+}
+
+func captureStderr(t *testing.T, fn func() error) (string, error) {
+	t.Helper()
+	old := os.Stderr
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = w
+	runErr := fn()
+	os.Stderr = old
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -573,5 +625,185 @@ func TestExportPreservesDestinationPermissions(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("fresh file mode = %o, want 600", info.Mode().Perm())
+	}
+}
+
+func TestVerifyReplaysExplicitHeight(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 100, true)
+	f.height = 151
+	f.expectHeight = 150
+	srv := f.server(t)
+	defer srv.Close()
+
+	out, err := captureStdout(t, func() error {
+		return cmdVerify([]string{
+			":b/" + testHost + "/print-fair",
+			"--rpc", srv.URL, "--chain-id", "dev", "--height", "150",
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "verified 4 seats at height 150") {
+		t.Fatalf("output = %q", out)
+	}
+	if f.statusCount() == 0 {
+		t.Fatal("/status chain ID was not checked")
+	}
+}
+
+func TestVerifyUsesLatestHeightWithoutFlag(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 100, true)
+	f.height = 151
+	f.expectHeight = 151
+	srv := f.server(t)
+	defer srv.Close()
+
+	out, err := captureStdout(t, func() error {
+		return cmdVerify([]string{
+			":b/" + testHost + "/print-fair",
+			"--rpc", srv.URL, "--chain-id", "dev",
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "verified 4 seats at height 151") {
+		t.Fatalf("output = %q", out)
+	}
+}
+
+func TestExportReplaysExplicitHeight(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 100, true)
+	f.height = 151
+	f.expectHeight = 150
+	srv := f.server(t)
+	defer srv.Close()
+
+	outPath := filepath.Join(t.TempDir(), "door-list.csv")
+	errOut, err := captureStderr(t, func() error {
+		return cmdExport([]string{
+			":b/" + testHost + "/print-fair",
+			"--rpc", srv.URL, "--chain-id", "dev", "--height", "150",
+			"--out", outPath,
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(errOut, "at height 150") {
+		t.Fatalf("stderr = %q", errOut)
+	}
+	if f.statusCount() == 0 {
+		t.Fatal("/status chain ID was not checked")
+	}
+	got, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join("..", "..", "fixtures", "print-fair", "expected.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(want) {
+		t.Fatalf("export mismatch:\n got: %q\nwant: %q", got, want)
+	}
+}
+
+func TestVerifyRejectsHeightAheadOfTip(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 100, true)
+	f.height = 151
+	srv := f.server(t)
+	defer srv.Close()
+
+	err := cmdVerify([]string{
+		":b/" + testHost + "/print-fair",
+		"--rpc", srv.URL, "--chain-id", "dev", "--height", "152",
+	})
+	if err == nil || !strings.Contains(err.Error(), "ahead of the latest committed height") {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestVerifyAndExportRejectInvalidHeight(t *testing.T) {
+	f := newFakeExchange(settledFakeRows(), 100, true)
+	srv := f.server(t)
+	defer srv.Close()
+
+	commands := []struct {
+		name string
+		run  func([]string) error
+	}{
+		{"verify", cmdVerify},
+		{"export", cmdExport},
+	}
+	for _, command := range commands {
+		for _, value := range []string{"0", "-1", "abc"} {
+			t.Run(command.name+" height "+value, func(t *testing.T) {
+				args := []string{
+					":b/" + testHost + "/print-fair",
+					"--rpc", srv.URL, "--chain-id", "dev", "--height", value,
+				}
+				_, err := captureStderr(t, func() error { return command.run(args) })
+				if err == nil {
+					t.Fatalf("--height %s was accepted", value)
+				}
+			})
+		}
+	}
+	if f.statusCount() != 0 {
+		t.Fatalf("/status was called %d times for invalid heights", f.statusCount())
+	}
+}
+
+func TestSettleDoesNotConfirmNullCode(t *testing.T) {
+	f := newFakeExchange(openFakeRows(), 100, false)
+	f.setRawTx(`{"code":null}`)
+	srv := f.server(t)
+	defer srv.Close()
+	oldAttempts, oldDelay := settlePollAttempts, settlePollDelay
+	settlePollAttempts, settlePollDelay = 2, 0
+	defer func() { settlePollAttempts, settlePollDelay = oldAttempts, oldDelay }()
+	oldCall := callGnokey
+	callGnokey = func(cfg config, fn string, args []string) (string, error) {
+		return "TX HASH: aGFzaA==\n", nil
+	}
+	defer func() { callGnokey = oldCall }()
+
+	err := cmdSettle(settleArgs(srv.URL))
+	if err == nil {
+		t.Fatal("null code was treated as a confirmed delivery")
+	}
+	if !strings.Contains(err.Error(), "transaction lookup failed") {
+		t.Fatalf("null code outcome was not surfaced: %v", err)
+	}
+	if strings.Contains(err.Error(), "confirmed in block") {
+		t.Fatalf("null code was reported as confirmed: %v", err)
+	}
+}
+
+func TestSettleReportsUnknownOutcomeForNullCode(t *testing.T) {
+	f := newFakeExchange(openFakeRows(), 100, false)
+	f.setRawTx(`{"code":null}`)
+	srv := f.server(t)
+	defer srv.Close()
+	oldAttempts, oldDelay := settlePollAttempts, settlePollDelay
+	settlePollAttempts, settlePollDelay = 2, 0
+	defer func() { settlePollAttempts, settlePollDelay = oldAttempts, oldDelay }()
+	oldCall := callGnokey
+	callGnokey = func(cfg config, fn string, args []string) (string, error) {
+		return "TX HASH: aGFzaA==\n", errors.New("broadcast tx: timeout")
+	}
+	defer func() { callGnokey = oldCall }()
+
+	err := cmdSettle(settleArgs(srv.URL))
+	if err == nil {
+		t.Fatal("null code returned success")
+	}
+	if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "transaction lookup failed") {
+		t.Fatalf("null code outcome was not surfaced: %v", err)
+	}
+	if strings.Contains(err.Error(), "confirmed in block") {
+		t.Fatalf("null code was reported as confirmed: %v", err)
 	}
 }

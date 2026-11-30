@@ -348,6 +348,14 @@ func TestQueryTxPinnedAminoResponses(t *testing.T) {
 		{"empty deliver_tx fallback", `{"height":"130","tx_result":null,"deliver_tx":{}}`, 0, 0, "", "delivery outcome"},
 		{"empty nested ResponseBase", `{"height":"130","tx_result":{"ResponseBase":{}}}`, 0, 0, "", "delivery outcome"},
 		{"gas-only delivery", `{"height":"130","tx_result":{"GasWanted":"100","GasUsed":"50"}}`, 0, 0, "", "delivery outcome"},
+		{"null code only", `{"height":"130","tx_result":{"code":null}}`, 0, 0, "", "delivery outcome"},
+		{"null Code only", `{"height":"130","tx_result":{"Code":null}}`, 0, 0, "", "delivery outcome"},
+		{"null code with null Error", `{"height":"130","tx_result":{"code":null,"Error":null}}`, 130, 0, "", ""},
+		{"null code with rejection", `{"height":"130","tx_result":{"code":null,"Error":"rejected"}}`, 130, 1, "rejected", ""},
+		{"zero code with rejection", `{"height":"130","tx_result":{"code":0,"Error":"rejected"}}`, 130, 1, "rejected", ""},
+		{"zero code with StringError rejection", `{"height":"130","tx_result":{"code":0,"Error":{"@type":"/abci.StringError","value":"rejected"}}}`, 130, 1, "rejected", ""},
+		{"nested null code only", `{"height":"130","tx_result":{"ResponseBase":{"Code":null}}}`, 0, 0, "", "delivery outcome"},
+		{"nested null code with null Error", `{"height":"130","tx_result":{"ResponseBase":{"Code":null,"Error":null}}}`, 130, 0, "", ""},
 		{"malformed code", `{"height":"130","tx_result":{"code":true}}`, 0, 0, "", "code"},
 	}
 	for _, tc := range tests {

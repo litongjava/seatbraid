@@ -385,15 +385,23 @@ func decodeTxError(raw json.RawMessage) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
-// deliveryOutcomeKeys are the explicit fields that identify a delivery
-// outcome. Pinned Gno v1.8.0 Amino JSON always carries ResponseBase.Error
-// (null on success); other encoders may report a numeric code, events, or a
+// deliveryOutcomeKeys are the explicit non-code fields that identify a
+// delivery outcome. Pinned Gno v1.8.0 Amino JSON always carries
+// ResponseBase.Error (null on success); other encoders may report events or a
 // log instead.
-var deliveryOutcomeKeys = []string{"Error", "Code", "code", "Events", "events", "Log", "log"}
+var deliveryOutcomeKeys = []string{"Error", "Events", "Log", "events", "log"}
 
+// hasDeliveryOutcome reports whether a delivery object names an explicit
+// outcome. A null code is not an outcome by itself; counting it would confirm
+// an otherwise empty result as code zero.
 func hasDeliveryOutcome(fields map[string]json.RawMessage) bool {
 	for _, key := range deliveryOutcomeKeys {
 		if _, ok := fields[key]; ok {
+			return true
+		}
+	}
+	for _, key := range []string{"Code", "code"} {
+		if raw, ok := fields[key]; ok && !isJSONNull(raw) {
 			return true
 		}
 	}

@@ -401,16 +401,58 @@ func settleAfterBroadcast(cfg config, client *rpcClient, host, slug, hash string
 		lookupNote, webLink(cfg, host, slug)+"/receipt")
 }
 
+// explicitHeight reports the --height flag and rejects zero or negative
+// values before any RPC call. The unset default keeps the latest-height
+// behavior.
+func explicitHeight(fs *flag.FlagSet, height *int64) (int64, bool, error) {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "height" {
+			set = true
+		}
+	})
+	if set && *height <= 0 {
+		return 0, set, fmt.Errorf("--height must be a positive committed height, got %d", *height)
+	}
+	return *height, set, nil
+}
+
+// snapshotHeight resolves the height used by verify and export. Without an
+// explicit --height it uses the node's latest committed height. An explicit
+// height replays that exact snapshot; /status still binds the node to the
+// configured chain ID and rejects a height ahead of the committed tip.
+func snapshotHeight(client *rpcClient, explicit int64, explicitSet bool) (int64, error) {
+	latest, _, err := client.status()
+	if err != nil {
+		return 0, err
+	}
+	if !explicitSet {
+		return latest, nil
+	}
+	if explicit <= 0 {
+		return 0, fmt.Errorf("--height must be a positive committed height, got %d", explicit)
+	}
+	if explicit > latest {
+		return 0, fmt.Errorf("requested height %d is ahead of the latest committed height %d", explicit, latest)
+	}
+	return explicit, nil
+}
+
 func cmdVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	cfg := defaultConfig()
 	addCommonFlags(fs, &cfg)
+	heightFlag := fs.Int64("height", 0, "replay this committed height instead of the latest")
 	link, err := parseCommand(fs, args)
 	if err != nil {
 		return err
 	}
 	if link == "" {
 		return fmt.Errorf("usage: seatbraid verify <exchange-link>")
+	}
+	explicit, heightSet, err := explicitHeight(fs, heightFlag)
+	if err != nil {
+		return err
 	}
 	host, slug, err := parseExchangeLink(link, cfg.Realm)
 	if err != nil {
@@ -420,7 +462,7 @@ func cmdVerify(args []string) error {
 	if err != nil {
 		return err
 	}
-	height, err := client.latestHeight()
+	height, err := snapshotHeight(client, explicit, heightSet)
 	if err != nil {
 		return err
 	}
@@ -564,12 +606,17 @@ func cmdExport(args []string) error {
 	cfg := defaultConfig()
 	addCommonFlags(fs, &cfg)
 	outPath := fs.String("out", "", "write CSV to this path instead of stdout")
+	heightFlag := fs.Int64("height", 0, "replay this committed height instead of the latest")
 	link, err := parseCommand(fs, args)
 	if err != nil {
 		return err
 	}
 	if link == "" {
 		return fmt.Errorf("usage: seatbraid export <exchange-link>")
+	}
+	explicit, heightSet, err := explicitHeight(fs, heightFlag)
+	if err != nil {
+		return err
 	}
 	host, slug, err := parseExchangeLink(link, cfg.Realm)
 	if err != nil {
@@ -579,7 +626,11 @@ func cmdExport(args []string) error {
 	if err != nil {
 		return err
 	}
-	header, rows, height, err := fetchExchange(client, cfg.Realm, host, slug)
+	height, err := snapshotHeight(client, explicit, heightSet)
+	if err != nil {
+		return err
+	}
+	header, rows, err := fetchExchangeAt(client, cfg.Realm, host, slug, height)
 	if err != nil {
 		return err
 	}
@@ -628,7 +679,11 @@ func writeExportCSV(outPath string, header headerRecord, rows []seatRecord, snap
 			}
 		}
 		w.Flush()
-		return w.Error()
+		if err := w.Error(); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "exported %d rows at height %d\n", len(rows), snapshotHeight)
+		return nil
 	}
 	mode := os.FileMode(0o600)
 	if info, statErr := os.Stat(outPath); statErr == nil {
@@ -669,7 +724,7 @@ func writeExportCSV(outPath string, header headerRecord, rows []seatRecord, snap
 		os.Remove(tmpName)
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "wrote %d rows to %s\n", len(rows), outPath)
+	fmt.Fprintf(os.Stderr, "wrote %d rows at height %d to %s\n", len(rows), snapshotHeight, outPath)
 	return nil
 }
 
