@@ -209,11 +209,10 @@ Local `gnodev` (chain ID `dev`, 1-second empty blocks), 100,000,000 gas wanted:
 
 | Transaction | Gas used | Storage delta |
 |---|---:|---:|
-| `Create` 4 seats | 22,886,661 | 138,735 bytes |
-| `Rank` 4 seats, 2 choices | 47,731,746 | 200 bytes |
-| `Rank` 4 seats, 1 choice | 47,667,765 | 183 bytes |
-| `Rank` 4 seats, 1 choice | 47,688,175 | 839 bytes |
-| `Create` 12 seats | 32,496,781 | 141,646 bytes |
+| `Create` 4 seats | 22,890,916 | 138,735 bytes |
+| `Rank` 4 seats, 2 choices | 47,736,001 | 200 bytes |
+| `Rank` 4 seats, 1 choice | 47,692,430 | 839 bytes |
+| `Create` 12 seats | 32,587,900 | 141,667 bytes |
 | `Rank` 12 seats, 11 choices | 48,803,074 | — |
 | `Rank` 12 seats, 1 choice | 48,097,557 | — |
 | `Settle` 4 seats | 48,156,611 | — |
