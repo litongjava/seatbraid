@@ -385,14 +385,45 @@ func decodeTxError(raw json.RawMessage) (string, error) {
 	return strings.TrimSpace(string(raw)), nil
 }
 
+// deliveryOutcomeKeys are the explicit fields that identify a delivery
+// outcome. Pinned Gno v1.8.0 Amino JSON always carries ResponseBase.Error
+// (null on success); other encoders may report a numeric code, events, or a
+// log instead.
+var deliveryOutcomeKeys = []string{"Error", "Code", "code", "Events", "events", "Log", "log"}
+
+func hasDeliveryOutcome(fields map[string]json.RawMessage) bool {
+	for _, key := range deliveryOutcomeKeys {
+		if _, ok := fields[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
 // parseTxDelivery decodes one response_deliver_tx value. Amino JSON flattens
 // ResponseBase, so a rejection is normally tx_result.Error; nested
-// ResponseBase and a numeric code are also accepted. A non-nil Error maps to
-// code 1 when the server supplies no numeric code.
+// ResponseBase and a numeric code are also accepted. At least one explicit
+// delivery outcome field is required, so an empty object or one carrying only
+// gas or payload fields is an error rather than a confirmed success. A
+// non-nil Error maps to code 1 when the server supplies no numeric code.
 func parseTxDelivery(raw json.RawMessage) (uint32, string, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return 0, "", fmt.Errorf("decode: %w", err)
+	}
 	var delivery txDelivery
 	if err := json.Unmarshal(raw, &delivery); err != nil {
 		return 0, "", fmt.Errorf("decode: %w", err)
+	}
+	outcome := hasDeliveryOutcome(fields)
+	if !outcome && delivery.ResponseBase != nil {
+		var base map[string]json.RawMessage
+		if err := json.Unmarshal(fields["ResponseBase"], &base); err == nil {
+			outcome = hasDeliveryOutcome(base)
+		}
+	}
+	if !outcome {
+		return 0, "", fmt.Errorf("delivery outcome is missing from %s", strings.TrimSpace(string(raw)))
 	}
 	code := uint32(0)
 	codeRaw := delivery.Code
@@ -437,9 +468,9 @@ func parseTxDelivery(raw json.RawMessage) (uint32, string, error) {
 // queryTx looks up a broadcast transaction by the base64 hash printed by
 // gnokey. It accepts the pinned Gno v1.8.0 Amino encoding, where the int64
 // height is a quoted string and delivery failure is a ResponseBase.Error.
-// It never treats an unreadable response as a successful delivery. An error
-// still means the node did not return a usable result; it does not by itself
-// prove the transaction was rejected.
+// It never treats an unreadable or incomplete response as a successful
+// delivery. An error still means the node did not return a usable result; it
+// does not by itself prove the transaction was rejected.
 func (c *rpcClient) queryTx(hash string) (int64, uint32, string, error) {
 	var res txQueryResult
 	if err := c.call("tx", map[string]any{"hash": hash}, &res); err != nil {

@@ -321,7 +321,9 @@ func txQueryServer(t *testing.T, result string) *httptest.Server {
 func TestQueryTxPinnedAminoResponses(t *testing.T) {
 	const aminoSuccess = `{"hash":"aGFzaA==","height":"130","index":0,"tx_result":{"Error":null,"Data":null,"Events":null,"Log":"","Info":"","GasWanted":"100000000","GasUsed":"51320428"},"tx":{}}`
 	const aminoRejection = `{"hash":"aGFzaA==","height":"130","index":0,"tx_result":{"Error":{"@type":"/abci.StringError","value":"out of gas"},"Data":null,"Events":null,"Log":"","Info":""},"tx":{}}`
+	const nestedSuccess = `{"height":"130","tx_result":{"ResponseBase":{"Error":null,"Log":""}}}`
 	const nestedRejection = `{"height":"131","tx_result":{"ResponseBase":{"Error":{"msg":"stale revision"},"Log":"guard log"}}}`
+	const nestedStringError = `{"height":"131","tx_result":{"ResponseBase":{"Error":{"@type":"/abci.StringError","value":"stale revision"},"Log":""}}}`
 	tests := []struct {
 		name       string
 		result     string
@@ -333,13 +335,19 @@ func TestQueryTxPinnedAminoResponses(t *testing.T) {
 		{"amino success quoted height", aminoSuccess, 130, 0, "", ""},
 		{"numeric height success", `{"height":130,"tx_result":{"code":0,"log":""}}`, 130, 0, "", ""},
 		{"amino StringError rejection", aminoRejection, 130, 1, "out of gas", ""},
+		{"nested ResponseBase success", nestedSuccess, 130, 0, "", ""},
 		{"nested ResponseBase rejection", nestedRejection, 131, 1, "stale revision", ""},
+		{"nested ResponseBase StringError rejection", nestedStringError, 131, 1, "stale revision", ""},
 		{"flat code rejection", `{"height":"130","tx_result":{"code":7,"log":"boom"}}`, 130, 7, "boom", ""},
 		{"deliver_tx fallback", `{"height":"130","tx_result":null,"deliver_tx":{"ResponseBase":{"Error":{"@type":"/abci.StringError","value":"guard rejected"}}}}`, 130, 1, "guard rejected", ""},
 		{"malformed height", `{"height":"12x","tx_result":{"Error":null}}`, 0, 0, "", "height"},
 		{"missing height", `{"tx_result":{"Error":null}}`, 0, 0, "", "height"},
 		{"zero height", `{"height":"0","tx_result":{"Error":null}}`, 0, 0, "", "positive"},
 		{"missing delivery outcome", `{"height":"130"}`, 0, 0, "", "delivery outcome"},
+		{"empty delivery object", `{"height":"130","tx_result":{}}`, 0, 0, "", "delivery outcome"},
+		{"empty deliver_tx fallback", `{"height":"130","tx_result":null,"deliver_tx":{}}`, 0, 0, "", "delivery outcome"},
+		{"empty nested ResponseBase", `{"height":"130","tx_result":{"ResponseBase":{}}}`, 0, 0, "", "delivery outcome"},
+		{"gas-only delivery", `{"height":"130","tx_result":{"GasWanted":"100","GasUsed":"50"}}`, 0, 0, "", "delivery outcome"},
 		{"malformed code", `{"height":"130","tx_result":{"code":true}}`, 0, 0, "", "code"},
 	}
 	for _, tc := range tests {

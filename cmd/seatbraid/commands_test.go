@@ -26,6 +26,7 @@ type fakeExchange struct {
 	settled     bool
 	rows        []seatRecord
 	txFound     bool
+	txEmpty     bool
 	txCode      uint32
 	txLog       string
 }
@@ -59,8 +60,16 @@ func (f *fakeExchange) setTx(found bool, code uint32, logText string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.txFound = found
+	f.txEmpty = false
 	f.txCode = code
 	f.txLog = logText
+}
+
+func (f *fakeExchange) setEmptyTx() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.txFound = true
+	f.txEmpty = true
 }
 
 func (f *fakeExchange) headerText() string {
@@ -149,6 +158,7 @@ func (f *fakeExchange) server(t *testing.T) *httptest.Server {
 		case "tx":
 			f.mu.Lock()
 			found := f.txFound
+			empty := f.txEmpty
 			code := f.txCode
 			logText := f.txLog
 			height := f.height
@@ -160,11 +170,15 @@ func (f *fakeExchange) server(t *testing.T) *httptest.Server {
 				})
 				return
 			}
+			txResult := map[string]any{"code": code, "log": logText}
+			if empty {
+				txResult = map[string]any{}
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"jsonrpc": "2.0", "id": 1,
 				"result": map[string]any{
 					"height":    height,
-					"tx_result": map[string]any{"code": code, "log": logText},
+					"tx_result": txResult,
 				},
 			})
 		default:
@@ -424,6 +438,58 @@ func TestSettleSurfacesTransactionLookupFailure(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "transaction lookup failed") {
 		t.Fatalf("lookup failure was not surfaced: %v", err)
+	}
+}
+
+func TestSettleReportsUnknownOutcomeForIncompleteTxResult(t *testing.T) {
+	f := newFakeExchange(openFakeRows(), 100, false)
+	f.setEmptyTx()
+	srv := f.server(t)
+	defer srv.Close()
+	oldAttempts, oldDelay := settlePollAttempts, settlePollDelay
+	settlePollAttempts, settlePollDelay = 2, 0
+	defer func() { settlePollAttempts, settlePollDelay = oldAttempts, oldDelay }()
+	oldCall := callGnokey
+	callGnokey = func(cfg config, fn string, args []string) (string, error) {
+		return "TX HASH: aGFzaA==\n", errors.New("broadcast tx: timeout")
+	}
+	defer func() { callGnokey = oldCall }()
+
+	err := cmdSettle(settleArgs(srv.URL))
+	if err == nil {
+		t.Fatal("incomplete tx result returned success")
+	}
+	if !strings.Contains(err.Error(), "outcome unknown") || !strings.Contains(err.Error(), "transaction lookup failed") {
+		t.Fatalf("incomplete tx result was not surfaced: %v", err)
+	}
+	if strings.Contains(err.Error(), "confirmed in block") {
+		t.Fatalf("incomplete tx result was reported as confirmed: %v", err)
+	}
+}
+
+func TestSettleDoesNotConfirmIncompleteTxResult(t *testing.T) {
+	f := newFakeExchange(openFakeRows(), 100, false)
+	f.setEmptyTx()
+	srv := f.server(t)
+	defer srv.Close()
+	oldAttempts, oldDelay := settlePollAttempts, settlePollDelay
+	settlePollAttempts, settlePollDelay = 2, 0
+	defer func() { settlePollAttempts, settlePollDelay = oldAttempts, oldDelay }()
+	oldCall := callGnokey
+	callGnokey = func(cfg config, fn string, args []string) (string, error) {
+		return "TX HASH: aGFzaA==\n", nil
+	}
+	defer func() { callGnokey = oldCall }()
+
+	err := cmdSettle(settleArgs(srv.URL))
+	if err == nil {
+		t.Fatal("incomplete tx result returned success")
+	}
+	if !strings.Contains(err.Error(), "transaction lookup failed") {
+		t.Fatalf("incomplete tx result was not surfaced: %v", err)
+	}
+	if strings.Contains(err.Error(), "confirmed in block") {
+		t.Fatalf("incomplete tx result was reported as confirmed: %v", err)
 	}
 }
 
