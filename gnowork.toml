@@ -1,0 +1,4 @@
+# Seatbraid Gno workspace marker.
+# The workspace contains two packages:
+#   p/seatmatch  - pure top-trading-cycles matcher
+#   r/seatbraid  - exchange realm, guards, state, and native views

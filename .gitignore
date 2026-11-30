@@ -1,4 +1,4 @@
 bin/
-seatbraid
+/cmd/seatbraid/seatbraid
 *.db
 .DS_Store
