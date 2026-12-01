@@ -246,10 +246,18 @@ unchanged:
 | `Rank` with a stale revision | 1529925 | `Rank: stale revision` |
 
 Onyx's `vm` params restrict `MsgRun` to the single address in
-`run_submitters`; the signed MsgRun fixture was rejected at CheckTx before it
-could be included, so no committed MsgRun evidence exists for this deployment.
-The realm's origin guard is also covered by the forwarder call above and by the
-native guard filetests.
+`run_submitters` (`g1aeddlftlfk27ret5rf750d7w5dume3kcsm8r8m`); the deployer is
+not listed. The deployment record keeps the exact signed transaction for the
+final `print-fair-2026b` exchange: the raw Amino bytes, the recomputed
+transaction hash `ms6S1BMFWK+sRQpbFmf5XTuFAOEmzmICv3SqFhJi8Rs=`, the decoded
+`Rank(..., "print-fair-2026b", 3, "2")` call, the byte-for-byte match with the
+canonical MsgRun fixture, and the authentic CheckTx response (`height` 0,
+`not authorized to send MsgRun; see the vm run_submitters param`). It is a
+policy rejection at CheckTx, not a committed transaction. Locally, `gnodev`
+executes the same fixture and the realm rejects it inside `Rank` with
+`invalid non-origin call` through `runtime.AssertOriginCall`; the native guard
+filetests cover the same guard. The record labels the earlier rehearsal
+attempt separately; it is not evidence for this exchange.
 
 Demo video walkthrough (release asset):
 https://github.com/litongjava/seatbraid/releases/download/v1.0.0/seatbraid-demo.mp4
@@ -294,15 +302,30 @@ runs a separately written Go implementation of top trading cycles, and compares
 every final seat and round. It reports the first discrepancy and exits nonzero
 on mismatch.
 
-Pass `--height H` to `verify` or `export` to replay the snapshot at a recorded
+Pass `--height H` to `verify` or `export` to request the snapshot at a recorded
 committed height instead of the node's latest height. This reproduces a
 published receipt after the chain has advanced; `/status` still binds the
-configured chain ID, and `H` must not exceed the node's committed tip.
+configured chain ID, `H` must not exceed the node's committed tip, and every
+query carries `H`. On a height-pinned node, including a local archival
+`gnodev`, `vm/qeval` resolves the requested height and the command replays the
+historical snapshot.
+
+The public Onyx RPC (`rpc.onyx.testnets.gno.land:443`) is not height-pinned for
+execution queries: `vm/qeval` and `vm/qrender` execute the current package
+against current state even when `H` is supplied. A `verify --height 1529970`
+against that endpoint therefore returns output consistent with the committed
+settlement event and door list, but the endpoint itself does not independently
+attest the state read at 1529970. Storage-boundary queries are pinned:
+`vm/qpkgmeta_json` and `vm/qfile` show `absent -> inert -> live` at the recorded
+submit and activation heights, and those are the historical proof retained in
+`deployments/onyx-1.json`. Use a height-pinned node or local archival `gnodev`
+when independent historical replay is required.
 
 Replay is bound to the selected exchange: `/status` must report the configured
-nonempty chain ID and a positive committed height, every query uses that height,
-a full link's realm prefix must match one exact supported spelling of the
-configured realm, and the returned header must name the requested host and slug.
+nonempty chain ID and a positive committed height, every query requests that
+height, a full link's realm prefix must match one exact supported spelling of
+the configured realm, and the returned header must name the requested host and
+slug.
 
 `verify` and `export` establish consistency with the selected RPC node's
 committed state. They also reject an impossible settled snapshot: the queried
@@ -335,7 +358,10 @@ export GNOROOT=/home/dev/.gno/gno-src-v1.8.0
 gno test -root-dir "$GNOROOT" -p 1 ./p/seatmatch ./r/seatbraid
 ```
 
-The recorded live snapshot can be replayed without a key:
+The recorded live snapshot can be replayed without a key. The Onyx endpoint
+executes `vm/qeval` and `vm/qrender` at current state, so this checks the output
+against the recorded settlement; use a height-pinned node for independent
+historical replay:
 
 ```bash
 LINK=https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b/receipt
@@ -438,11 +464,17 @@ forwarder submit height, activation heights, and guard transactions are in
 - Onyx's `vm/qeval` and `vm/qrender` endpoints are not height-pinned in the
   node build used for this deployment: they execute the current package against
   the current state even when a historical height is requested. The deployment
-  record keeps the settled snapshot those endpoints return beside the true open
-  snapshot captured before settlement.
-- Onyx restricts `MsgRun` to the address in `run_submitters`; a public
-  submitter cannot commit the MsgRun guard fixture. The forwarder, attached
-  coin, and stale revision guards are committed.
+  record keeps a live probe of this behavior: a pre-deployment `qrender`
+  returns the current home and a pre-creation `qeval` returns the settled
+  exchange, while `vm/qpkgmeta_json` and `vm/qfile` resolve the historical
+  `absent -> inert -> live` boundary. Local archival `gnodev` replays
+  `verify --height` at the requested height.
+- Onyx restricts `MsgRun` to the single address in `run_submitters`; a public
+  submitter cannot commit the MsgRun guard fixture. The record retains the
+  final-exchange signed bytes, decoded fixture equality, and the CheckTx
+  rejection. Locally, `gnodev` executes the same fixture and `Rank` rejects it
+  with `invalid non-origin call` through `runtime.AssertOriginCall`. The
+  forwarder, attached coin, and stale revision guards are committed.
 - Deployment uses Onyx's inert submission policy: the packages were parked
   until the gpao approver enabled them. Activation heights in the record are the
   first heights where the packages were callable.
@@ -475,11 +507,15 @@ Earlier rounds also exercised these guard cases:
 
 Round 10 deployed the source commit on Onyx (`onyx-1`) under
 `gno.land/{p,r}/g12t0.../.../v1`, settled the four-seat `print-fair-2026b`
-exchange, published the receipt, and committed three guard rejections. The
-local suites pass. `MsgRun` is restricted by Onyx's `run_submitters` param, so
-the MsgRun guard fixture is not committed; see Limitations. The full deployment
-record, including package submit/activation heights and the settlement
-transaction, is [`deployments/onyx-1.json`](deployments/onyx-1.json).
+exchange, published the receipt, and committed three guard rejections. Round 11
+republished the same deployed code with corrected evidence attribution: the
+record now carries the final `print-fair-2026b` MsgRun signed bytes, its
+decoded byte-identical fixture, and the authentic Onyx CheckTx rejection, plus
+a live probe of height-pinned package metadata/file queries against unpinned
+execution renders. The local suites pass. `MsgRun` remains policy-blocked on
+Onyx; see Limitations. The full deployment record, including package
+submit/activation heights and the settlement transaction, is
+[`deployments/onyx-1.json`](deployments/onyx-1.json).
 
 ## License
 

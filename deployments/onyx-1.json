@@ -68,10 +68,65 @@
       "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1"
     },
     "msg_run": {
-      "tx_hash": "tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA=",
+      "tx_hash": "ms6S1BMFWK+sRQpbFmf5XTuFAOEmzmICv3SqFhJi8Rs=",
+      "raw_tx_b64": "CrECCgkvdm0ubV9ydW4SowIKKGcxMnQwaGNyN3h2d21qdng0djZtMnI1NHpzMnJ2cG52N20wd2Q3ODQi9gEKBG1haW4a7QEKCG1haW4uZ25vEuABcGFja2FnZSBtYWluCgppbXBvcnQgc2VhdGJyYWlkICJnbm8ubGFuZC9yL2cxMnQwaGNyN3h2d21qdng0djZtMnI1NHpzMnJ2cG52N20wd2Q3ODQvc2VhdGJyYWlkL3YxIgoKZnVuYyBtYWluKGN1ciByZWFsbSkgewoJc2VhdGJyYWlkLlJhbmsoY3Jvc3MoY3VyKSwgImcxMnQwaGNyN3h2d21qdng0djZtMnI1NHpzMnJ2cG52N20wd2Q3ODQiLCAicHJpbnQtZmFpci0yMDI2YiIsIDMsICIyIikKfQoSEwiAiN6+ARILNTAwMDAwdWdub3Qafgo6ChMvdG0uUHViS2V5U2VjcDI1NmsxEiMKIQOb60i6jv85njkUsUEZroxCPloEcfPRds1OUISmUeBrhhJAefXSZPhiuhd4ibU/DQDBND7H05oUqEZlVVgzulJJaupylnOcolm1iiv+6Dp4Uiqj10s79p1GT1Ia1TIDLZfUcw==",
+      "raw_tx_bytes": 457,
       "committed": false,
       "rejection_stage": "CheckTx",
       "checktx_error": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784 is not authorized to send MsgRun; see the vm run_submitters param",
+      "checktx_response": {
+        "jsonrpc": "2.0",
+        "id": "dc733jto6583gcaob5fg",
+        "result": {
+          "check_tx": {
+            "ResponseBase": {
+              "Error": {
+                "@type": "/std.UnauthorizedError"
+              },
+              "Data": null,
+              "Events": null,
+              "Log": "--= Error =--\nData: std.UnauthorizedError{abciError:std.abciError{}}\nMsg Traces:\n    0  /gnoroot/tm2/pkg/std/errors.go:86 - g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784 is not authorized to send MsgRun; see the vm run_submitters param\nStack Trace:\n    0  /gnoroot/tm2/pkg/errors/errors.go:93\n    1  /gnoroot/tm2/pkg/std/errors.go:86\n    2  /gnoroot/gno.land/pkg/gnoland/app.go:1634\n    3  /gnoroot/gno.land/pkg/gnoland/app.go:1594\n    4  /gnoroot/gno.land/pkg/gnoland/app.go:1560\n    5  /gnoroot/gno.land/pkg/gnoland/app.go:1548\n    6  /gnoroot/gno.land/pkg/gnoland/app.go:257\n    7  /gnoroot/tm2/pkg/sdk/baseapp.go:1057\n    8  /gnoroot/tm2/pkg/sdk/baseapp.go:709\n    9  /gnoroot/tm2/pkg/bft/abci/client/local_client.go:103\n   10  /gnoroot/tm2/pkg/bft/appconn/app_conn.go:115\n... 20 more lines elided",
+              "Info": ""
+            },
+            "GasWanted": 0,
+            "GasUsed": 0
+          },
+          "deliver_tx": {
+            "ResponseBase": {
+              "Error": null,
+              "Data": null,
+              "Events": null,
+              "Log": "",
+              "Info": ""
+            },
+            "GasWanted": 0,
+            "GasUsed": 0
+          },
+          "hash": "ms6S1BMFWK+sRQpbFmf5XTuFAOEmzmICv3SqFhJi8Rs=",
+          "height": 0
+        }
+      },
+      "checktx_response_raw": "{\n  \"jsonrpc\": \"2.0\",\n  \"id\": \"dc733jto6583gcaob5fg\",\n  \"result\": {\n    \"check_tx\": {\n      \"ResponseBase\": {\n        \"Error\": {\n          \"@type\": \"/std.UnauthorizedError\"\n        },\n        \"Data\": null,\n        \"Events\": null,\n        \"Log\": \"--= Error =--\\nData: std.UnauthorizedError{abciError:std.abciError{}}\\nMsg Traces:\\n    0  /gnoroot/tm2/pkg/std/errors.go:86 - g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784 is not authorized to send MsgRun; see the vm run_submitters param\\nStack Trace:\\n    0  /gnoroot/tm2/pkg/errors/errors.go:93\\n    1  /gnoroot/tm2/pkg/std/errors.go:86\\n    2  /gnoroot/gno.land/pkg/gnoland/app.go:1634\\n    3  /gnoroot/gno.land/pkg/gnoland/app.go:1594\\n    4  /gnoroot/gno.land/pkg/gnoland/app.go:1560\\n    5  /gnoroot/gno.land/pkg/gnoland/app.go:1548\\n    6  /gnoroot/gno.land/pkg/gnoland/app.go:257\\n    7  /gnoroot/tm2/pkg/sdk/baseapp.go:1057\\n    8  /gnoroot/tm2/pkg/sdk/baseapp.go:709\\n    9  /gnoroot/tm2/pkg/bft/abci/client/local_client.go:103\\n   10  /gnoroot/tm2/pkg/bft/appconn/app_conn.go:115\\n... 20 more lines elided\",\n        \"Info\": \"\"\n      },\n      \"GasWanted\": \"0\",\n      \"GasUsed\": \"0\"\n    },\n    \"deliver_tx\": {\n      \"ResponseBase\": {\n        \"Error\": null,\n        \"Data\": null,\n        \"Events\": null,\n        \"Log\": \"\",\n        \"Info\": \"\"\n      },\n      \"GasWanted\": \"0\",\n      \"GasUsed\": \"0\"\n    },\n    \"hash\": \"ms6S1BMFWK+sRQpbFmf5XTuFAOEmzmICv3SqFhJi8Rs=\",\n    \"height\": \"0\"\n  }\n}",
+      "checktx_response_sha256": "2292856fb8a0f5f870d4afe64b35edf525375646534b5869bcbdeebab3289457",
+      "checktx_response_note": "Parsed JSON-RPC response captured from https://rpc.onyx.testnets.gno.land:443 during broadcast_tx_commit; checktx_response converts the JSON string height/gas fields to integers, checktx_response_raw is the exact upstream response body, and checktx_response_sha256 is sha256 of the canonical compact sorted JSON of checktx_response.",
+      "run_submitters_tip_height": 1538516,
+      "run_submitters_tip_time": "2026-12-01T02:34:04.726611685Z",
+      "run_submitters_render": "# Chain parameter delegation\nChain parameters are written by GovDAO proposal. A parameter may also be delegated to one other realm, which can then manage it without a vote. GovDAO keeps full control of every parameter and can withdraw a delegation at any time.\n\n---\n## run_submitters\nAddresses allowed to send MsgRun, which runs code the sender supplies.\n\n|  |  |\n| --- | --- |\n| **Delegated to** | nobody, only GovDAO may change it |\n| **Addresses allowed** | 1 |\n- `g1aeddlftlfk27ret5rf750d7w5dume3kcsm8r8m`\n---\n## node:valset\nValidator set parameters are written by one realm, fixed in this realm's source. Unlike a delegation this cannot be repointed by a vote, and GovDAO cannot write these keys itself.\n\n|  |  |\n| --- | --- |\n| **Writable only by** | `gno.land/r/sys/validators/v0` |\n",
+      "run_submitters_render_sha256": "95493aa0cdd4cf4dd91e18dc8f2071841b40b4ec8b9e3b79f29ac38abb76d100",
+      "run_submitters_allowed": [
+        "g1aeddlftlfk27ret5rf750d7w5dume3kcsm8r8m"
+      ],
+      "run_submitters_deployer_excluded": true,
+      "decoded_call": {
+        "host": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+        "slug": "print-fair-2026b",
+        "revision": 3,
+        "choices": "2"
+      },
+      "main_gno": "package main\n\nimport seatbraid \"gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1\"\n\nfunc main(cur realm) {\n\tseatbraid.Rank(cross(cur), \"g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784\", \"print-fair-2026b\", 3, \"2\")\n}\n",
+      "main_gno_sha256": "4af69b4dee13631b786b5a59bcd5a69ee8d24fdd4ba04a76d7ff0cb1aa42344e",
+      "fixture_sha256": "4af69b4dee13631b786b5a59bcd5a69ee8d24fdd4ba04a76d7ff0cb1aa42344e",
+      "main_gno_matches_fixture": true,
       "rejected": true,
       "unchanged": true,
       "state_before": [
@@ -88,11 +143,12 @@
         "seatbraid/v1|3|g1s3ltrzmesjf0tq6p55xdydrtlh93xsg9nmm9kj|Bookbinding|1|1|1|1",
         "seatbraid/v1|4|g1zr3wc5nfgq3cxt5nun58u5qz0q9qpxxet28nyv|Photography||0|4|1"
       ],
+      "state_note": "The MsgRun attempt was rejected at CheckTx, so it has no transaction height and made no state transition. These lines are tip reads of the already-settled print-fair-2026b exchange captured immediately after the attempt (tip 1538517); they are not an open snapshot fabricated for the attempt. The contemporaneous open snapshots for the committed guards remain in their state_at_submission fields.",
       "expected_error": "not authorized to send MsgRun; see the vm run_submitters param",
       "pkg_path": "gno.land/e/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/run",
       "func": "Rank",
       "realm_package": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
-      "note": "Onyx restricts MsgRun to the single address in vm run_submitters (aeddi); the signed T7-06 fixture was rejected at CheckTx and never committed. The hash is the sha256 of the exact signed transaction bytes."
+      "note": "Final-exchange MsgRun capture. The signed bytes decode to one MsgRun whose main.gno is byte-identical to gno_fixtures.msg_run_source(realm, host, \"print-fair-2026b\", 3, \"2\") (sha256 4af69b4dee13631b786b5a59bcd5a69ee8d24fdd4ba04a76d7ff0cb1aa42344e). It was rejected at CheckTx with height 0 and never committed. The earlier rehearsal capture tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA= is a different transaction whose main.gno names print-fair-2026; it is not the final-exchange evidence and is not associated with print-fair-2026b state snapshots."
     },
     "attached_send": {
       "tx_hash": "KoLxT6snSwOW0qPL8C4vFLFTK9rgpYuFH9oVSaiKtkM=",
@@ -183,5 +239,259 @@
     "guard_forwarder_gas": 1877905,
     "guard_attached_send_gas": 2268284,
     "guard_stale_revision_gas": 26908043
+  },
+  "onyx_query_evidence": {
+    "chain_id": "onyx-1",
+    "probe_tip_height": 1538517,
+    "probe_tip_time": "2026-12-01T02:34:08.123821949Z",
+    "pinned_queries": {
+      "note": "vm/qpkgmeta_json and vm/qfile are height-pinned on this endpoint and show the absent -> inert -> live package boundary at the recorded submit and activation heights.",
+      "packages": {
+        "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1": {
+          "submit_height": 1529731,
+          "activation_height": 1529740,
+          "boundaries": [
+            {
+              "height": 1529730,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1",
+                  "status": "absent"
+                }
+              },
+              "qfile": {
+                "code": 1,
+                "error": {
+                  "@type": "/vm.InvalidPackageError"
+                },
+                "files": []
+              }
+            },
+            {
+              "height": 1529731,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1",
+                  "status": "inert",
+                  "creator": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+                  "height": 1529731,
+                  "max_deposit": "100000000ugnot",
+                  "reason": "waiting for a package approver to enable it",
+                  "pending": true
+                }
+              },
+              "qfile": {
+                "code": 1,
+                "error": {
+                  "@type": "/vm.InvalidPackageError"
+                },
+                "files": []
+              }
+            },
+            {
+              "height": 1529739,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1",
+                  "status": "inert",
+                  "creator": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+                  "height": 1529731,
+                  "max_deposit": "100000000ugnot",
+                  "reason": "waiting for a package approver to enable it",
+                  "pending": true
+                }
+              },
+              "qfile": {
+                "code": 1,
+                "error": {
+                  "@type": "/vm.InvalidPackageError"
+                },
+                "files": []
+              }
+            },
+            {
+              "height": 1529740,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/p/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatmatch/v1",
+                  "status": "live",
+                  "creator": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+                  "height": 1529731,
+                  "max_deposit": "100000000ugnot"
+                }
+              },
+              "qfile": {
+                "code": 0,
+                "error": null,
+                "files": [
+                  "gnomod.toml",
+                  "match.gno",
+                  "match_test.gno"
+                ]
+              }
+            }
+          ]
+        },
+        "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1": {
+          "submit_height": 1529759,
+          "activation_height": 1529767,
+          "boundaries": [
+            {
+              "height": 1529758,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+                  "status": "absent"
+                }
+              },
+              "qfile": {
+                "code": 1,
+                "error": {
+                  "@type": "/vm.InvalidPackageError"
+                },
+                "files": []
+              }
+            },
+            {
+              "height": 1529759,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+                  "status": "inert",
+                  "creator": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+                  "height": 1529759,
+                  "max_deposit": "100000000ugnot",
+                  "reason": "waiting for a package approver to enable it",
+                  "pending": true
+                }
+              },
+              "qfile": {
+                "code": 1,
+                "error": {
+                  "@type": "/vm.InvalidPackageError"
+                },
+                "files": []
+              }
+            },
+            {
+              "height": 1529766,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+                  "status": "inert",
+                  "creator": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+                  "height": 1529759,
+                  "max_deposit": "100000000ugnot",
+                  "reason": "waiting for a package approver to enable it",
+                  "pending": true
+                }
+              },
+              "qfile": {
+                "code": 1,
+                "error": {
+                  "@type": "/vm.InvalidPackageError"
+                },
+                "files": []
+              }
+            },
+            {
+              "height": 1529767,
+              "qpkgmeta_json": {
+                "code": 0,
+                "meta": {
+                  "path": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1",
+                  "status": "live",
+                  "creator": "g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784",
+                  "height": 1529759,
+                  "max_deposit": "100000000ugnot"
+                }
+              },
+              "qfile": {
+                "code": 0,
+                "error": null,
+                "files": [
+                  "exchange.gno",
+                  "exchange_test.gno",
+                  "gnomod.toml",
+                  "metrics_test.gno",
+                  "render.gno",
+                  "z_guard_forwarded_filetest.gno",
+                  "z_guard_send_filetest.gno",
+                  "z_print_fair_filetest.gno",
+                  "z_rank_at_close_filetest.gno",
+                  "z_rank_last_block_filetest.gno",
+                  "z_settle_at_close_filetest.gno",
+                  "z_storage_filetest.gno"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "unpinned_queries": {
+      "note": "vm/qrender and vm/qeval execute the current package and state even when a historical height is requested, so they cannot attest the activation or pre-creation boundary. The probe below requests the historical height explicitly and receives the current tip result.",
+      "probes": {
+        "qrender": {
+          "query": "vm/qrender",
+          "data": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:",
+          "requested_height": 1529758,
+          "note": "1529758 is the height before the realm package was submitted; a pinned node would fail or return an empty package.",
+          "code": 0,
+          "response_height": "0",
+          "contains_seatbraid": true,
+          "body_sha256": "1ed98cfb898f8ecffd86531835eddf10cb6ad5690167d27c2df667ed482b4106",
+          "body_excerpt": "# Seatbraid\n\nA workshop opens one exchange with a fixed roster. Attendees rank the seats they would accept in place of their own. After the deadline, anyone can settle every move atomically. Skipping the exchange keeps your original seat.\n\nThe `print-fair` fixture is a four-seat walkthrough: three people trade in a cycle and one keeps their seat.\n\n## Exchanges\n\n| Host | Slug | Title | Seats | Phas",
+          "tip_code": 0,
+          "tip_body_sha256": "1ed98cfb898f8ecffd86531835eddf10cb6ad5690167d27c2df667ed482b4106",
+          "tip_matches_predeploy_body": true
+        },
+        "qeval": {
+          "query": "vm/qeval",
+          "expression": "gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1.Header(address(\"g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784\"),\"print-fair-2026b\")",
+          "requested_height": 1529913,
+          "note": "1529913 is the height before Create(print-fair-2026b) at 1529914; a pinned node would fail because the exchange did not exist.",
+          "code": 0,
+          "response_height": "0",
+          "value": "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+          "tip_value": "seatbraid/v1|g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784|print-fair-2026b|Print Fair Studio Bench Swap|1529963|4|true|1",
+          "matches_tip": true
+        }
+      }
+    },
+    "local_archival_replay": "A local archival gnodev node replays seatbraid verify/export --height against the requested committed height; the public Onyx endpoint does not provide height-pinned execution queries."
+  },
+  "onyx_limitations": {
+    "msg_run_allowlist": {
+      "allowed_addresses": [
+        "g1aeddlftlfk27ret5rf750d7w5dume3kcsm8r8m"
+      ],
+      "deployer_excluded": true,
+      "observed_tip_height": 1538516,
+      "observed_tip_time": "2026-12-01T02:34:04.726611685Z",
+      "policy": "Onyx enforces vm run_submitters in the ante handler after signature and sequence verification, so a MsgRun from an unlisted signer is rejected at CheckTx with height 0 and never committed."
+    },
+    "rehearsal_msg_run_capture": {
+      "tx_hash": "tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA=",
+      "decoded_slug": "print-fair-2026",
+      "relationship": "Distinct from live_guards.msg_run.tx_hash, which decodes to print-fair-2026b. The rehearsal attempt is not the final-exchange evidence."
+    },
+    "query_pinning": {
+      "pinned": [
+        "vm/qpkgmeta_json",
+        "vm/qfile"
+      ],
+      "unpinned": [
+        "vm/qrender",
+        "vm/qeval"
+      ]
+    }
   }
 }
