@@ -228,13 +228,24 @@ Open the live exchange and receipt:
 - Exchange: https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b
 - Receipt: https://onyx.testnets.gno.land/r/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/seatbraid/v1:b/g12t0hcr7xvwmjvx4v6m2r54zs2rvpnv7m0wd784/print-fair-2026b/receipt
 
-The keyless replay at the settlement height produced:
+The keyless `verify --height 1529970` call against the public Onyx RPC
+produced:
 
 ```text
 verified 4 seats at height 1529970
 rounds: 1
 moved: 3, kept: 1
 ```
+
+That call requested block height 1529970, but the public endpoint at
+`rpc.onyx.testnets.gno.land:443` is not height-pinned for execution queries:
+`vm/qeval` and `vm/qrender` execute the current package against the current
+chain tip even when a historical height is supplied. The output above therefore
+agrees with the committed `ExchangeSettled` event at 1529970 and the recorded
+door list (`moved: 3, kept: 1`), but it is not an isolated read of historical
+state. Independent historical replay requires an archival or height-pinned node,
+such as a local `gnodev`; see [Independent verification](#independent-verification)
+and [Limitations](#limitations).
 
 Guard transactions are committed rejections that leave the settled record
 unchanged:
@@ -257,7 +268,11 @@ policy rejection at CheckTx, not a committed transaction. Locally, `gnodev`
 executes the same fixture and the realm rejects it inside `Rank` with
 `invalid non-origin call` through `runtime.AssertOriginCall`; the native guard
 filetests cover the same guard. The record labels the earlier rehearsal
-attempt separately; it is not evidence for this exchange.
+attempt separately: that 456-byte signed transaction hashes to
+`tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA=` and decodes to the superseded
+`print-fair-2026` slug. The final-exchange attempt above is a distinct 457-byte
+signed transaction with hash `ms6S1BMFWK+sRQpbFmf5XTuFAOEmzmICv3SqFhJi8Rs=`,
+decoding to `print-fair-2026b`; only that capture is evidence for this exchange.
 
 Demo video walkthrough (release asset):
 https://github.com/litongjava/seatbraid/releases/download/v1.0.0/seatbraid-demo.mp4
