@@ -29,6 +29,12 @@ operator extends `run_submitters`, the same fixture can be submitted unchanged.
 ## Verification
 
 `vm/qrender` of `gno.land/r/sys/params` showed one address in
-`run_submitters`. The signed fixture was rejected at CheckTx with the
-unauthorized error; the exact signed tx bytes hash to
-`tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA=` and never appear in a block.
+`run_submitters`. A signed fixture was rejected at CheckTx with the
+unauthorized error; the account sequence and balance were unchanged, so the
+auth ante passed and no fee or delivery occurred. Round 11 captured the
+final-exchange attempt: 457 bytes, SHA-256 base64
+`ms6S1BMFWK+sRQpbFmf5XTuFAOEmzmICv3SqFhJi8Rs=`, decoded slug
+`print-fair-2026b`, revision 3, choices `2`, byte-identical to
+`gno_fixtures.msg_run_source`, CheckTx height 0. The earlier 456-byte capture
+hash `tmJYIczOxRB9p/E5XjeXN4L/NNGb6BcH3HxODU65zMA=` decoded to the rehearsal
+slug `print-fair-2026` and is not final-exchange evidence.

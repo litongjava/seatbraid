@@ -32,5 +32,10 @@ node behavior explicitly in the deployment record and limitations.
 After settlement, `Header(print-fair-2026b)` at heights 1529924, 1529925,
 1529930, 1529931, 1529933, and 1529934 all returned the settled header. A
 `qrender` at 1529700, before either package existed, returned the current home
-page with both exchanges. The same query at the current tip returned the same
-body.
+page with both exchanges. Round 11 re-probed at tip 1538517: `qrender` at
+1529758 (before the realm was submitted) and `qeval Header(print-fair-2026b)`
+at 1529913 (before `Create` at 1529914) both returned current results. At the
+same boundaries `vm/qpkgmeta_json` returned `absent` at submit-1, `inert` at
+submit and activation-1, and `live` at activation, while `vm/qfile` failed
+before activation and succeeded at activation. The probe is stored in
+`deployments/onyx-1.json` under `onyx_query_evidence`.
